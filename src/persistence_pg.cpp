@@ -45,7 +45,7 @@ bool PostgresPersistence::connect_db(const std::string& connection) {
     last_error_ = connection_ ? PQerrorMessage(connection_) : "Unable to allocate PostgreSQL connection";
     return false;
   }
-  // Require UTF-8 text on the wire; keep DB client encoding consistent.
+  // Keep PostgreSQL client encoding consistent; application text is printable ASCII.
   if (PQsetClientEncoding(connection_, "UTF8") != 0) {
     last_error_ = PQerrorMessage(connection_);
     return false;
@@ -99,13 +99,12 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, int ty
     auto get = [&](int col) -> std::string { return PQgetisnull(r.get(),row,col) ? "" : PQgetvalue(r.get(),row,col); };
     if (type == 0) {
       data::User u; u.username=get(0); u.salt_hex=get(1); u.password_hash_hex=get(2);
-      if (!network::valid_username(u.username) || u.salt_hex.size()!=32 || u.password_hash_hex.size()!=64 ||
-          state.users.size()>=1000) return false;
+      if (!network::valid_username(u.username) || u.salt_hex.size()!=32 || u.password_hash_hex.size()!=64) return false;
       std::string key = u.username;
       if (!state.users.emplace(key, std::move(u)).second) return false;
     } else if (type == 1) {
       int64_t id=0;
-      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,999999) || state.rooms.size()>=100 ||
+      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,999999) ||
           !network::valid_text(get(1),64) || !state.users.count(get(2))) return false;
       data::Room room; room.id=static_cast<int>(id); room.name=get(1); room.owner=get(2);
       if (!state.rooms.emplace(room.id,std::move(room)).second) return false;
@@ -122,7 +121,7 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, int ty
           !parse_int(PQgetvalue(r.get(),row,12),notices,0,3) ||
           !parse_int(PQgetvalue(r.get(),row,13),deadline,0,std::numeric_limits<int64_t>::max())) return false;
       auto room_it=state.rooms.find(static_cast<int>(rid));
-      if (room_it==state.rooms.end() || room_it->second.items.size()>=100 ||
+      if (room_it==state.rooms.end() ||
           !network::valid_text(get(2),80) || !network::valid_text(get(3),240) ||
           !state.users.count(get(4)) || (!get(8).empty() && !state.users.count(get(8))) ||
           (!get(9).empty() && !state.users.count(get(9))) || start>network::MAX_PRICE-network::MIN_INCREMENT ||

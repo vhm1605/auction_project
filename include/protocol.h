@@ -44,7 +44,6 @@ inline bool valid_request(const std::string& name, std::size_t count) {
   if (name == "ADD_ITEM") return count == 5;
   if (name == "WITHDRAW_ITEM") return count == 2;
   if (name == "LIST_ITEMS") return count == 1;
-  if (name == "START") return count == 1;
   if (name == "BID") return count == 2;
   if (name == "BUY_NOW") return count == 1;
   return false;

@@ -23,11 +23,7 @@
 
 using Clock = std::chrono::steady_clock;
 namespace {
-constexpr size_t MAX_CLIENTS = 200;
 constexpr size_t MAX_QUEUE = 64 * 1024;
-constexpr size_t MAX_ROOMS = 100;
-constexpr size_t MAX_ITEMS_PER_ROOM = 100;
-constexpr size_t MAX_USERS = 1000;
 
 std::string status_name(data::Status s) {
   switch (s) {
@@ -179,6 +175,10 @@ class AuctionServer {
     Clock::time_point now = Clock::now();
     for (auto& kv : state_.rooms) {
       data::Room& room = kv.second;
+      if (room.active_id == 0 && std::any_of(room.items.begin(), room.items.end(),
+          [](const data::Item& item) { return item.status == data::Status::QUEUED; })) {
+        if (!start_next(room)) continue;
+      }
       data::Item* item = active_item(room);
       if (!item || item->highest_bidder.empty() || now < item->next_notification) continue;
       int next_count = item->notifications + 1;
@@ -208,12 +208,12 @@ class AuctionServer {
   void command(int fd, const std::string& line) {
     std::vector<std::string> v;
     if (!protocol::parse(line, v)) {
-      queue(fd, protocol::Code::INVALID_REQUEST, "Sai tên lệnh hoặc số tham số");
+      queue(fd, protocol::Code::INVALID_REQUEST, "Invalid command or argument count");
       return;
     }
     const std::string& action = v[0];
     if (!protocol::valid_request(action, v.size())) {
-      queue(fd, protocol::Code::INVALID_REQUEST, "Sai tên lệnh hoặc số tham số");
+      queue(fd, protocol::Code::INVALID_REQUEST, "Invalid command or argument count");
       return;
     }
     auto c = state_.clients.find(fd);
@@ -221,23 +221,22 @@ class AuctionServer {
     std::string username = c->second.username;
 
     if (action == "HELP" && v.size() == 1) {
-      queue(fd, protocol::Code::OK, std::string("HELP|") + "REGISTER|LOGIN|LOGOUT|CREATE_ROOM|LIST_ROOMS|JOIN_ROOM|LEAVE_ROOM|ADD_ITEM|LIST_ITEMS|WITHDRAW_ITEM|START|BID|BUY_NOW|HELP|EXIT");
+      queue(fd, protocol::Code::OK, std::string("HELP|") + "REGISTER|LOGIN|LOGOUT|CREATE_ROOM|LIST_ROOMS|JOIN_ROOM|LEAVE_ROOM|ADD_ITEM|LIST_ITEMS|WITHDRAW_ITEM|BID|BUY_NOW|HELP|EXIT");
       return;
     }
     if (action == "EXIT" && v.size() == 1) {
       queue(fd, protocol::Code::OK, "EXIT"); c->second.closing = true; return;
     }
     if (action == "REGISTER" && v.size() == 3) {
-      if (!username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Phải đăng xuất trước"); return; }
+      if (!username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Log out first"); return; }
       if (!network::valid_username(v[1]) || !network::valid_password(v[2])) {
-        queue(fd, protocol::Code::INVALID_DATA, "Sai định dạng tài khoản"); return;
+        queue(fd, protocol::Code::INVALID_DATA, "Invalid account format"); return;
       }
-      if (state_.users.count(v[1])) { queue(fd, protocol::Code::AUTH_ERROR, "Tài khoản đã tồn tại"); return; }
-      if (state_.users.size() >= MAX_USERS) { queue(fd, protocol::Code::LIMIT_REACHED, "Đạt giới hạn tài khoản"); return; }
+      if (state_.users.count(v[1])) { queue(fd, protocol::Code::AUTH_ERROR, "Account already exists"); return; }
       data::User u;
       u.username = v[1];
       if (!persistence::make_password_hash(v[2], u.salt_hex, u.password_hash_hex) ||
-          !db_.add_user(u)) { queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return; }
+          !db_.add_user(u)) { queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return; }
       std::string key = u.username;
       state_.users.emplace(key, std::move(u));
       queue(fd, protocol::Code::OK, std::string("REGISTER|") + v[1]);
@@ -245,14 +244,14 @@ class AuctionServer {
       return;
     }
     if (action == "LOGIN" && v.size() == 3) {
-      if (!username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Phiên đã đăng nhập"); return; }
+      if (!username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Session already authenticated"); return; }
       auto user = state_.users.find(v[1]);
       // Short circuit on invalid credentials; do not reveal which field failed.
       if (user == state_.users.end() || !network::valid_password(v[2]) ||
           !persistence::password_matches(v[2], user->second.salt_hex, user->second.password_hash_hex)) {
-        queue(fd, protocol::Code::AUTH_ERROR, "Sai tài khoản hoặc mật khẩu"); return;
+        queue(fd, protocol::Code::AUTH_ERROR, "Invalid username or password"); return;
       }
-      if (user->second.socket_fd >= 0) { queue(fd, protocol::Code::AUTH_ERROR, "Tài khoản đang đăng nhập nơi khác"); return; }
+      if (user->second.socket_fd >= 0) { queue(fd, protocol::Code::AUTH_ERROR, "Account already logged in elsewhere"); return; }
       user->second.socket_fd = fd;
       user->second.room_id = 0;
       c->second.username = v[1];
@@ -260,7 +259,7 @@ class AuctionServer {
       logger::log_activity(directory_, "LOGIN", v[1]);
       return;
     }
-    if (username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Phải đăng nhập trước"); return; }
+    if (username.empty()) { queue(fd, protocol::Code::AUTH_ERROR, "Log in first"); return; }
 
     if (action == "LOGOUT" && v.size() == 1) {
       leave_room(username);
@@ -272,16 +271,16 @@ class AuctionServer {
       return;
     }
     if (action == "CREATE_ROOM" && v.size() == 2) {
-      if (joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Đang ở trong phòng"); return; }
-      if (!network::valid_text(v[1], 64)) { queue(fd, protocol::Code::INVALID_DATA, "Tên phòng không hợp lệ"); return; }
-      if (state_.rooms.size() >= MAX_ROOMS || state_.next_room_id >= 1000000) { queue(fd, protocol::Code::LIMIT_REACHED, "Đạt giới hạn số phòng"); return; }
+      if (joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Already in a room"); return; }
+      if (!network::valid_text(v[1], 64)) { queue(fd, protocol::Code::INVALID_DATA, "Invalid room name"); return; }
+      if (state_.next_room_id >= 1000000) { queue(fd, protocol::Code::LIMIT_REACHED, "Room ID limit reached"); return; }
       data::Room room;
       room.id = state_.next_room_id;
       room.name = v[1];
       room.owner = username;
       room.members.insert(username); // Room creator automatically joins.
       int id = room.id;
-      if (!db_.create_room(room)) { queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return; }
+      if (!db_.create_room(room)) { queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return; }
       ++state_.next_room_id;
       state_.rooms.emplace(id, std::move(room));
       state_.users.at(username).room_id = id;
@@ -297,12 +296,11 @@ class AuctionServer {
       return;
     }
     if (action == "JOIN_ROOM" && v.size() == 2) {
-      if (joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Đang ở trong phòng"); return; }
+      if (joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Already in a room"); return; }
       int64_t rid;
-      if (!network::parse_positive(v[1], rid, 999999)) { queue(fd, protocol::Code::INVALID_DATA, "ID phòng không hợp lệ"); return; }
+      if (!network::parse_positive(v[1], rid, 999999)) { queue(fd, protocol::Code::INVALID_DATA, "Invalid room ID"); return; }
       auto r = state_.rooms.find(static_cast<int>(rid));
-      if (r == state_.rooms.end()) { queue(fd, protocol::Code::NOT_FOUND, "Không tìm thấy phòng"); return; }
-      if (r->second.members.size() >= MAX_CLIENTS) { queue(fd, protocol::Code::LIMIT_REACHED, "Phòng đã đầy"); return; }
+      if (r == state_.rooms.end()) { queue(fd, protocol::Code::NOT_FOUND, "Room not found"); return; }
       r->second.members.insert(username);
       state_.users.at(username).room_id = static_cast<int>(rid);
       queue(fd, protocol::Code::OK, std::string("JOIN_ROOM|") + v[1] + "|" + r->second.name);
@@ -311,54 +309,58 @@ class AuctionServer {
       return;
     }
     if (action == "LEAVE_ROOM" && v.size() == 1) {
-      if (!joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Chưa tham gia phòng"); return; }
+      if (!joined_room(username)) { queue(fd, protocol::Code::INVALID_STATE, "Not in a room"); return; }
       leave_room(username);
       queue(fd, protocol::Code::OK, "LEAVE_ROOM");
       return;
     }
     data::Room* room = joined_room(username);
-    if (!room) { queue(fd, protocol::Code::INVALID_STATE, "Chưa tham gia phòng"); return; }
+    if (!room) { queue(fd, protocol::Code::INVALID_STATE, "Not in a room"); return; }
 
     if (action == "ADD_ITEM" && v.size() == 5) {
-      if (room->owner != username) { queue(fd, protocol::Code::FORBIDDEN, "Chỉ chủ phòng được thêm vật phẩm"); return; }
+      if (room->owner != username) { queue(fd, protocol::Code::FORBIDDEN, "Only the room owner can add items"); return; }
       if (!network::valid_text(v[1], 80) || !network::valid_text(v[2], 240)) {
-        queue(fd, protocol::Code::INVALID_DATA, "Tên hoặc mô tả không hợp lệ"); return;
+        queue(fd, protocol::Code::INVALID_DATA, "Invalid item name or description"); return;
       }
       int64_t start = 0, buy = 0;
       if (!network::parse_positive(v[3], start) || !network::parse_positive(v[4], buy) ||
           start > network::MAX_PRICE - network::MIN_INCREMENT ||
-          buy < start + network::MIN_INCREMENT) { queue(fd, protocol::Code::INVALID_DATA, "Giá không hợp lệ"); return; }
-      if (room->items.size() >= MAX_ITEMS_PER_ROOM || state_.next_item_id >= 1000000) {
-        queue(fd, protocol::Code::LIMIT_REACHED, "Đạt giới hạn vật phẩm"); return;
+          buy < start + network::MIN_INCREMENT) { queue(fd, protocol::Code::INVALID_DATA, "Invalid price"); return; }
+      if (state_.next_item_id >= 1000000) {
+        queue(fd, protocol::Code::LIMIT_REACHED, "Item ID limit reached"); return;
       }
       data::Item item;
       item.id = state_.next_item_id;
       item.name = v[1]; item.description = v[2]; item.seller = username;
       item.start_price = start; item.buy_now_price = buy; item.highest_price = start;
       int id = item.id;
-      if (!db_.create_item(room->id, item)) { queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return; }
+      if (!db_.create_item(room->id, item)) { queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return; }
       ++state_.next_item_id;
       room->items.push_back(std::move(item));
       queue(fd, protocol::Code::OK, std::string("ADD_ITEM|") + std::to_string(id));
       broadcast(*room, protocol::Code::ITEM_EVENT, std::to_string(room->id) + "|ADD|" + std::to_string(id) + "|" + v[1]);
       logger::log_activity(directory_, "ADD_ITEM", username, std::to_string(id));
+      // An idle room starts its oldest queued item automatically.
+      if (room->active_id == 0 && !start_next(*room)) {
+        std::cerr << "Automatic activation failed: " << db_.last_error() << '\n';
+      }
       return;
     }
     if (action == "WITHDRAW_ITEM" && v.size() == 2) {
-      if (room->owner != username) { queue(fd, protocol::Code::FORBIDDEN, "Chỉ chủ phòng được rút vật phẩm"); return; }
+      if (room->owner != username) { queue(fd, protocol::Code::FORBIDDEN, "Only the room owner can withdraw items"); return; }
       int64_t iid;
-      if (!network::parse_positive(v[1], iid, 999999)) { queue(fd, protocol::Code::INVALID_DATA, "ID vật phẩm không hợp lệ"); return; }
+      if (!network::parse_positive(v[1], iid, 999999)) { queue(fd, protocol::Code::INVALID_DATA, "Invalid item ID"); return; }
       for (auto& item : room->items) {
         if (item.id != iid) continue;
-        if (item.status != data::Status::QUEUED) { queue(fd, protocol::Code::INVALID_STATE, "Vật phẩm không ở trạng thái chờ"); return; }
-        if (!db_.withdraw_item(room->id, item.id)) { queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return; }
+        if (item.status != data::Status::QUEUED) { queue(fd, protocol::Code::INVALID_STATE, "Item is not queued"); return; }
+        if (!db_.withdraw_item(room->id, item.id)) { queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return; }
         item.status = data::Status::WITHDRAWN;
         queue(fd, protocol::Code::OK, std::string("WITHDRAW_ITEM|") + v[1]);
         broadcast(*room, protocol::Code::ITEM_EVENT, std::to_string(room->id) + "|WITHDRAW|" + v[1]);
         logger::log_activity(directory_, "WITHDRAW_ITEM", username, v[1]);
         return;
       }
-      queue(fd, protocol::Code::NOT_FOUND, "Không tìm thấy vật phẩm"); return;
+      queue(fd, protocol::Code::NOT_FOUND, "Item not found"); return;
     }
     if (action == "LIST_ITEMS" && v.size() == 1) {
       queue(fd, protocol::Code::OK, std::string("LIST_ITEMS|") + std::to_string(room->items.size()) + "|ACTIVE=" + std::to_string(room->active_id));
@@ -370,26 +372,17 @@ class AuctionServer {
               (item.buyer.empty() ? "NONE" : item.buyer));
       return;
     }
-    if (action == "START" && v.size() == 1) {
-      if (room->owner != username) { queue(fd, protocol::Code::FORBIDDEN, "Chỉ chủ phòng được bắt đầu đấu giá"); return; }
-      if (room->active_id != 0) { queue(fd, protocol::Code::INVALID_STATE, "Đang có vật phẩm đấu giá"); return; }
-      bool has_queued = false;
-      for (const auto& item : room->items) if (item.status == data::Status::QUEUED) { has_queued = true; break; }
-      if (!has_queued) { queue(fd, protocol::Code::INVALID_STATE, "Không có vật phẩm chờ"); return; }
-      if (!start_next(*room)) { queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return; }
-      queue(fd, protocol::Code::OK, "START"); return;
-    }
     if (action == "BID" && v.size() == 2) {
       data::Item* item = active_item(*room);
-      if (!item) { queue(fd, protocol::Code::INVALID_STATE, "Không có vật phẩm đang đấu giá"); return; }
-      if (item->seller == username) { queue(fd, protocol::Code::FORBIDDEN, "Người bán không được tự đặt giá"); return; }
+      if (!item) { queue(fd, protocol::Code::INVALID_STATE, "No active item"); return; }
+      if (item->seller == username) { queue(fd, protocol::Code::FORBIDDEN, "The seller cannot bid on their own item"); return; }
       int64_t amount;
       if (!network::parse_positive(v[1], amount) ||
           amount <= item->highest_price ||
           amount - item->highest_price < network::MIN_INCREMENT ||
-          amount >= item->buy_now_price) { queue(fd, protocol::Code::INVALID_DATA, "Giá đặt không hợp lệ"); return; }
+          amount >= item->buy_now_price) { queue(fd, protocol::Code::INVALID_DATA, "Invalid bid amount"); return; }
       if (!db_.save_bid(item->id, username, amount, deadline_ms(bid_timeout_))) {
-        queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return;
+        queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return;
       }
       item->highest_price = amount;
       item->highest_bidder = username;
@@ -403,17 +396,17 @@ class AuctionServer {
     }
     if (action == "BUY_NOW" && v.size() == 1) {
       data::Item* item = active_item(*room);
-      if (!item) { queue(fd, protocol::Code::INVALID_STATE, "Không có vật phẩm đang đấu giá"); return; }
-      if (item->seller == username) { queue(fd, protocol::Code::FORBIDDEN, "Người bán không được tự mua"); return; }
+      if (!item) { queue(fd, protocol::Code::INVALID_STATE, "No active item"); return; }
+      if (item->seller == username) { queue(fd, protocol::Code::FORBIDDEN, "The seller cannot buy their own item"); return; }
       int item_id = item->id;
       int64_t amount = item->buy_now_price;
       if (!finish_item(*room, *item, username, amount, "BUY_NOW")) {
-        queue(fd, protocol::Code::STORAGE_FAILED, "Lỗi lưu trữ dữ liệu"); return;
+        queue(fd, protocol::Code::STORAGE_FAILED, "Storage operation failed"); return;
       }
       queue(fd, protocol::Code::OK, std::string("BUY_NOW|") + std::to_string(item_id) + "|" + std::to_string(amount));
       return;
     }
-    queue(fd, protocol::Code::INVALID_REQUEST, "Sai tên lệnh hoặc số tham số");
+    queue(fd, protocol::Code::INVALID_REQUEST, "Invalid command or argument count");
   }
 
   void receive_from(int fd) {
@@ -434,7 +427,7 @@ class AuctionServer {
         unsigned char ch = static_cast<unsigned char>(bytes[i]);
         if (ch == '\n') {
           if (c.input_line.empty() || c.input_line.back() != '\r') {
-            queue(fd, protocol::Code::INVALID_REQUEST, "Sai ký tự kết thúc dòng");
+            queue(fd, protocol::Code::INVALID_REQUEST, "Invalid line ending");
             c.input_line.clear();
             continue;
           }
@@ -445,7 +438,7 @@ class AuctionServer {
         } else if ((!c.input_line.empty() && c.input_line.back() == '\r') ||
                    (ch < 0x20 && ch != '\r') || ch == 0x7f ||
                    (ch != '\r' && c.input_line.size() >= network::MAX_LINE)) {
-          queue(fd, protocol::Code::INVALID_REQUEST, "Message không hợp lệ hoặc quá dài");
+          queue(fd, protocol::Code::INVALID_REQUEST, "Invalid or oversized message");
           c.closing = true;
           return;
         } else {
@@ -544,7 +537,7 @@ public:
             if (errno != EAGAIN && errno != EWOULDBLOCK) perror("accept");
             break;
           }
-          if (fd >= FD_SETSIZE || state_.clients.size() >= MAX_CLIENTS || !network::set_nonblocking(fd)) {
+          if (fd >= FD_SETSIZE || !network::set_nonblocking(fd)) {
             close(fd); continue;
           }
           data::Client c;

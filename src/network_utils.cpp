@@ -33,30 +33,11 @@ std::vector<std::string> split(const std::string& s, char sep) {
   return out;
 }
 
-// Reject protocol separators, ASCII controls and invalid UTF-8 sequences.
+// Accept printable ASCII only; reject protocol separators and control bytes.
 bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
   if (s.empty() || s.size() > limit) return false;
-  for (size_t i = 0; i < s.size();) {
-    unsigned char c = static_cast<unsigned char>(s[i]);
-    if (c < 0x80) {
-      if (c < 0x20 || c == 0x7f || c == '|' || (!allow_spaces && c == ' ')) return false;
-      ++i;
-      continue;
-    }
-    size_t n = 0;
-    if (c >= 0xc2 && c <= 0xdf) n = 2;
-    else if (c >= 0xe0 && c <= 0xef) n = 3;
-    else if (c >= 0xf0 && c <= 0xf4) n = 4;
-    else return false;
-    if (n > s.size() - i) return false;
-    for (size_t j = 1; j < n; ++j)
-      if ((static_cast<unsigned char>(s[i+j]) & 0xc0) != 0x80) return false;
-    unsigned char b1 = static_cast<unsigned char>(s[i+1]);
-    if (c == 0xe0 && b1 < 0xa0) return false;
-    if (c == 0xed && b1 >= 0xa0) return false;
-    if (c == 0xf0 && b1 < 0x90) return false;
-    if (c == 0xf4 && b1 > 0x8f) return false;
-    i += n;
+  for (unsigned char c : s) {
+    if (c < 0x20 || c > 0x7e || c == '|' || (!allow_spaces && c == ' ')) return false;
   }
   return true;
 }

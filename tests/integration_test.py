@@ -97,40 +97,41 @@ def main():
         try:
             alice,bob,carol,dave=[Peer(port) for _ in range(4)]
             peers=[alice,bob,carol,dave]
-            assert alice.run('UNKNOWN', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
-            assert alice.run('LOGIN alice', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
-            assert alice.run('LOGIN|alice|TestPass123', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
-            assert alice.run('CREATE_ROOM "unterminated', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
+            assert alice.run('UNKNOWN', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert alice.run('LOGIN alice', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert alice.run('LOGIN|alice|TestPass123', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert alice.run('CREATE_ROOM "unterminated', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
             alice.send_raw(b'HELP\n')
-            assert alice.expect('400 INVALID_REQUEST "Sai ký tự kết thúc dòng"') == '400 INVALID_REQUEST "Sai ký tự kết thúc dòng"'
+            assert alice.expect('400 INVALID_REQUEST "Invalid line ending"') == '400 INVALID_REQUEST "Invalid line ending"'
             alice.send_raw(b'HELP\r')
             alice.send_raw(b'\n')
             assert alice.expect('200 OK HELP ')
             for peer,name in zip(peers,['alice','bob','carol','dave']):
                 assert peer.run(f'REGISTER {name} TestPass123') == f'200 OK REGISTER {name}'
                 assert peer.run(f'LOGIN {name} TestPass123') == f'200 OK LOGIN {name}'
-            assert alice.run('CREATE_ROOM "Đấu giá thiết bị"') == '200 OK CREATE_ROOM 1 "Đấu giá thiết bị"'
-            assert alice.run('JOIN_ROOM 1',('4', '5')) == '409 INVALID_STATE "Đang ở trong phòng"'
-            assert bob.run('JOIN_ROOM 1') == '200 OK JOIN_ROOM 1 "Đấu giá thiết bị"'
+            assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
+            assert alice.run('CREATE_ROOM "Equipment auction"') == '200 OK CREATE_ROOM 1 "Equipment auction"'
+            assert alice.run('JOIN_ROOM 1',('4', '5')) == '409 INVALID_STATE "Already in a room"'
+            assert bob.run('JOIN_ROOM 1') == '200 OK JOIN_ROOM 1 "Equipment auction"'
             assert alice.expect('111 MEMBER_EVENT 1 JOIN bob')
             assert carol.run('JOIN_ROOM 1').startswith('200 OK JOIN_ROOM')
             assert dave.run('CREATE_ROOM "Other room"').startswith('200 OK CREATE_ROOM 2')
-            assert bob.run('JOIN_ROOM 2',('4', '5')) == '409 INVALID_STATE "Đang ở trong phòng"'
-            assert bob.run('ADD_ITEM Bad Test 100000 200000',('4', '5')) == '403 FORBIDDEN "Chỉ chủ phòng được thêm vật phẩm"'
-            assert bob.run('START',('4', '5')) == '403 FORBIDDEN "Chỉ chủ phòng được bắt đầu đấu giá"'
-            assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Giá không hợp lệ"')
-            assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Giá không hợp lệ"')
-            assert alice.run('ADD_ITEM Laptop "Đã sử dụng" 100000 200000').startswith('200 OK ADD_ITEM 1')
+            assert bob.run('JOIN_ROOM 2',('4', '5')) == '409 INVALID_STATE "Already in a room"'
+            assert bob.run('ADD_ITEM Bad Test 100000 200000',('4', '5')) == '403 FORBIDDEN "Only the room owner can add items"'
+            assert bob.run('START', '400 INVALID_REQUEST') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
+            assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
+            assert alice.run('ADD_ITEM Laptop "Used condition" 100000 200000').startswith('200 OK ADD_ITEM 1')
+            assert alice.expect('110 ITEM_STARTED 1 1 ')
             assert alice.run('ADD_ITEM Phone New 50000 90000').startswith('200 OK ADD_ITEM 2')
             assert alice.run('WITHDRAW_ITEM 2') == '200 OK WITHDRAW_ITEM 2'
             assert bob.expect('113 ITEM_EVENT 1 ADD 1 Laptop')
             assert bob.expect('113 ITEM_EVENT 1 WITHDRAW 2')
             assert alice.run('ADD_ITEM Mouse USB 10000 50000').startswith('200 OK ADD_ITEM 3')
-            assert alice.run('START') == '200 OK START'
-            assert alice.run('WITHDRAW_ITEM 1',('4', '5')) == '409 INVALID_STATE "Vật phẩm không ở trạng thái chờ"'
-            assert bob.run('BID 105000',('4', '5')).startswith('422 INVALID_DATA "Giá đặt không hợp lệ"')
-            assert bob.run('BID 9223372036854775808',('4', '5')).startswith('422 INVALID_DATA "Giá đặt không hợp lệ"')
-            assert alice.run('BID 110000',('4', '5')) == '403 FORBIDDEN "Người bán không được tự đặt giá"'
+            assert alice.run('WITHDRAW_ITEM 1',('4', '5')) == '409 INVALID_STATE "Item is not queued"'
+            assert bob.run('BID 105000',('4', '5')).startswith('422 INVALID_DATA "Invalid bid amount"')
+            assert bob.run('BID 9223372036854775808',('4', '5')).startswith('422 INVALID_DATA "Invalid bid amount"')
+            assert alice.run('BID 110000',('4', '5')) == '403 FORBIDDEN "The seller cannot bid on their own item"'
             bob.send_raw(b'BID 11')
             time.sleep(0.02)
             bob.send_raw(b'0000\r\n')
@@ -144,12 +145,12 @@ def main():
             assert alice.expect('110 ITEM_STARTED 1 3',timeout=2)
             assert bob.run('BUY_NOW') == '200 OK BUY_NOW 3 50000'
             assert alice.expect('130 ITEM_SOLD 1 3 bob 50000 BUY_NOW',timeout=2)
-            assert bob.run('BID 15000',('4', '5')) == '409 INVALID_STATE "Không có vật phẩm đang đấu giá"'
+            assert bob.run('BID 15000',('4', '5')) == '409 INVALID_STATE "No active item"'
             assert bob.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 3 ACTIVE=0')
             assert alice.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert alice.run('CREATE_ROOM "New room"') == '200 OK CREATE_ROOM 3 "New room"'
             assert alice.run('ADD_ITEM ResetTest Monitor 100000 250000') == '200 OK ADD_ITEM 4'
-            assert alice.run('START') == '200 OK START'
+            assert alice.expect('110 ITEM_STARTED 3 4 ')
             assert bob.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert bob.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert carol.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
@@ -163,13 +164,13 @@ def main():
             assert alice.expect('121 CLOSING_NOTICE 3 4 3/3', timeout=3)
             assert alice.expect('130 ITEM_SOLD 3 4 carol 120000 BID', timeout=2)
             assert alice.run('ADD_ITEM RaceBuy Phone 50000 100000') == '200 OK ADD_ITEM 5'
-            assert alice.run('START') == '200 OK START'
+            assert alice.expect('110 ITEM_STARTED 3 5 ')
             outcomes = []
             def buy(peer):
                 peer.send('BUY_NOW')
                 while True:
                     reply = peer.get()
-                    if reply.startswith('200 OK BUY_NOW') or reply.startswith('409 INVALID_STATE "Không có vật phẩm đang đấu giá"'):
+                    if reply.startswith('200 OK BUY_NOW') or reply.startswith('409 INVALID_STATE "No active item"'):
                         outcomes.append(reply)
                         return
             x = threading.Thread(target=buy, args=(bob,))
@@ -177,15 +178,15 @@ def main():
             x.start(); y.start(); x.join(timeout=4); y.join(timeout=4)
             assert len(outcomes) == 2, outcomes
             assert sum(v.startswith('200 OK BUY_NOW 5 100000') for v in outcomes) == 1, outcomes
-            assert sum(v.startswith('409 INVALID_STATE "Không có vật phẩm đang đấu giá"') for v in outcomes) == 1, outcomes
+            assert sum(v.startswith('409 INVALID_STATE "No active item"') for v in outcomes) == 1, outcomes
             assert alice.expect('130 ITEM_SOLD 3 5 ', timeout=2)
             assert alice.run('LOGOUT') == '200 OK LOGOUT'
-            assert alice.run('LOGIN alice WrongPass',('4', '5')) == '401 AUTH_ERROR "Sai tài khoản hoặc mật khẩu"'
+            assert alice.run('LOGIN alice WrongPass',('4', '5')) == '401 AUTH_ERROR "Invalid username or password"'
             assert alice.run('LOGIN alice TestPass123') == '200 OK LOGIN alice'
             assert bob.run('LIST_ROOMS').startswith('200 OK LIST_ROOMS 3')
             # Removed commands must be rejected even for logged-in clients.
-            assert bob.run('WHOAMI', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
-            assert bob.run('CHANGE_PASSWORD TestPass123 AnotherPass123', '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"') == '400 INVALID_REQUEST "Sai tên lệnh hoặc số tham số"'
+            assert bob.run('WHOAMI', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert bob.run('CHANGE_PASSWORD TestPass123 AnotherPass123', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
             # Stream coalescing of multiple commands; consume each list's rows.
             bob.send_raw(b'LIST_ROOMS\r\nLIST_ROOMS\r\n')
             for _ in range(2):
@@ -195,11 +196,11 @@ def main():
             # oversized line: error and graceful disconnection
             intruder = Peer(port)
             intruder.send_raw(b'X'*2500+b'\r\n')
-            assert intruder.expect('400 INVALID_REQUEST "Message không hợp lệ hoặc quá dài"').startswith('400 INVALID_REQUEST "Message không hợp lệ hoặc quá dài"')
+            assert intruder.expect('400 INVALID_REQUEST "Invalid or oversized message"').startswith('400 INVALID_REQUEST "Invalid or oversized message"')
             intruder.close()
             # 1 online account cannot log in again concurrently
             intruder = Peer(port)
-            assert intruder.run('LOGIN bob TestPass123',('4', '5')) == '401 AUTH_ERROR "Tài khoản đang đăng nhập nơi khác"'
+            assert intruder.run('LOGIN bob TestPass123',('4', '5')) == '401 AUTH_ERROR "Account already logged in elsewhere"'
             intruder.close()
             print('PASS: register/login, room permissions, FIFO, withdrawal, bids, 3 notices, buy now, TCP framing, bounds')
         finally:
@@ -216,7 +217,7 @@ def main():
         server=start(port,temp)
         try:
             user=Peer(port)
-            assert user.run('LOGIN bob WrongPass',('4', '5')) == '401 AUTH_ERROR "Sai tài khoản hoặc mật khẩu"'
+            assert user.run('LOGIN bob WrongPass',('4', '5')) == '401 AUTH_ERROR "Invalid username or password"'
             assert user.run('LOGIN bob TestPass123') == '200 OK LOGIN bob'
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
             assert user.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'

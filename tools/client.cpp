@@ -30,7 +30,6 @@ static const std::vector<MenuCommand> commands = {
     {"ADD_ITEM", "Add item", {"Item name", "Description", "Starting price", "Buy now price"}},
     {"LIST_ITEMS", "List items", {}},
     {"WITHDRAW_ITEM", "Withdraw item", {"Item ID"}},
-    {"START", "Start auction", {}},
     {"BID", "Place bid", {"Bid amount"}},
     {"BUY_NOW", "Buy now", {}},
     {"HELP", "Help", {}}

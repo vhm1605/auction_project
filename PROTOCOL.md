@@ -1,6 +1,6 @@
 # Auction application protocol (compact)
 
-TCP, UTF-8, CRLF (`\r\n`). Request: `COMMAND [fields...]`. Response/event: `CODE MESSAGE [fields...]`. One fixed message name per code. Error descriptions are quoted human-readable Vietnamese text, not additional identifiers. Fields containing spaces, quotes or backslashes use the existing quoting and escaping rules. Pipes are not allowed in wire fields. Rebuild server and client together.
+TCP, printable ASCII text fields, CRLF (`\r\n`). Request: `COMMAND [fields...]`. Response/event: `CODE MESSAGE [fields...]`. One fixed message name per code. Error descriptions are quoted human-readable English text, not additional identifiers. Fields containing spaces, quotes or backslashes use the existing quoting and escaping rules. Pipes are not allowed in wire fields. Rebuild server and client together.
 
 ## Requests and successful responses
 
@@ -16,13 +16,12 @@ TCP, UTF-8, CRLF (`\r\n`). Request: `COMMAND [fields...]`. Response/event: `CODE
 | `ADD_ITEM name description start_price buy_now_price` | `200 OK ADD_ITEM item_id` |
 | `WITHDRAW_ITEM item_id` | `200 OK WITHDRAW_ITEM item_id` |
 | `LIST_ITEMS` | `200 OK LIST_ITEMS item_count ACTIVE=active_item_id` |
-| `START` | `200 OK START` |
 | `BID amount` | `200 OK BID item_id amount` |
 | `BUY_NOW` | `200 OK BUY_NOW item_id amount` |
 | `HELP` | `200 OK HELP command1 command2 ...` |
 | `EXIT` | `200 OK EXIT` |
 
-LIST_ROOMS and LIST_ITEMS send one data message per row after the count response. HELP lists all 15 requests. EXIT sends OK before closing.
+LIST_ROOMS and LIST_ITEMS send one data message per row after the count response. HELP lists all 14 requests. EXIT sends OK before closing.
 
 ## Event and data formats
 
@@ -46,39 +45,34 @@ Format: `CODE MESSAGE "DESCRIPTION"`.
 
 | Code | Message | Description |
 |---|---|---|
-| 400 | INVALID_REQUEST | Message không hợp lệ hoặc quá dài |
-| 400 | INVALID_REQUEST | Sai ký tự kết thúc dòng |
-| 400 | INVALID_REQUEST | Sai tên lệnh hoặc số tham số |
-| 401 | AUTH_ERROR | Phiên đã đăng nhập |
-| 401 | AUTH_ERROR | Phải đăng nhập trước |
-| 401 | AUTH_ERROR | Phải đăng xuất trước |
-| 401 | AUTH_ERROR | Sai tài khoản hoặc mật khẩu |
-| 401 | AUTH_ERROR | Tài khoản đang đăng nhập nơi khác |
-| 401 | AUTH_ERROR | Tài khoản đã tồn tại |
-| 403 | FORBIDDEN | Chỉ chủ phòng được bắt đầu đấu giá |
-| 403 | FORBIDDEN | Chỉ chủ phòng được rút vật phẩm |
-| 403 | FORBIDDEN | Chỉ chủ phòng được thêm vật phẩm |
-| 403 | FORBIDDEN | Người bán không được tự mua |
-| 403 | FORBIDDEN | Người bán không được tự đặt giá |
-| 404 | NOT_FOUND | Không tìm thấy phòng |
-| 404 | NOT_FOUND | Không tìm thấy vật phẩm |
-| 409 | INVALID_STATE | Chưa tham gia phòng |
-| 409 | INVALID_STATE | Không có vật phẩm chờ |
-| 409 | INVALID_STATE | Không có vật phẩm đang đấu giá |
-| 409 | INVALID_STATE | Vật phẩm không ở trạng thái chờ |
-| 409 | INVALID_STATE | Đang có vật phẩm đấu giá |
-| 409 | INVALID_STATE | Đang ở trong phòng |
-| 422 | INVALID_DATA | Giá không hợp lệ |
-| 422 | INVALID_DATA | Giá đặt không hợp lệ |
-| 422 | INVALID_DATA | ID phòng không hợp lệ |
-| 422 | INVALID_DATA | ID vật phẩm không hợp lệ |
-| 422 | INVALID_DATA | Sai định dạng tài khoản |
-| 422 | INVALID_DATA | Tên hoặc mô tả không hợp lệ |
-| 422 | INVALID_DATA | Tên phòng không hợp lệ |
-| 429 | LIMIT_REACHED | Phòng đã đầy |
-| 429 | LIMIT_REACHED | Đạt giới hạn số phòng |
-| 429 | LIMIT_REACHED | Đạt giới hạn tài khoản |
-| 429 | LIMIT_REACHED | Đạt giới hạn vật phẩm |
-| 501 | STORAGE_FAILED | Lỗi lưu trữ dữ liệu |
+| 400 | INVALID_REQUEST | Invalid or oversized message |
+| 400 | INVALID_REQUEST | Invalid line ending |
+| 400 | INVALID_REQUEST | Invalid command or argument count |
+| 401 | AUTH_ERROR | Session already authenticated |
+| 401 | AUTH_ERROR | Log in first |
+| 401 | AUTH_ERROR | Log out first |
+| 401 | AUTH_ERROR | Invalid username or password |
+| 401 | AUTH_ERROR | Account already logged in elsewhere |
+| 401 | AUTH_ERROR | Account already exists |
+| 403 | FORBIDDEN | Only the room owner can withdraw items |
+| 403 | FORBIDDEN | Only the room owner can add items |
+| 403 | FORBIDDEN | The seller cannot buy their own item |
+| 403 | FORBIDDEN | The seller cannot bid on their own item |
+| 404 | NOT_FOUND | Room not found |
+| 404 | NOT_FOUND | Item not found |
+| 409 | INVALID_STATE | Not in a room |
+| 409 | INVALID_STATE | No active item |
+| 409 | INVALID_STATE | Item is not queued |
+| 409 | INVALID_STATE | Already in a room |
+| 422 | INVALID_DATA | Invalid price |
+| 422 | INVALID_DATA | Invalid bid amount |
+| 422 | INVALID_DATA | Invalid room ID |
+| 422 | INVALID_DATA | Invalid item ID |
+| 422 | INVALID_DATA | Invalid account format |
+| 422 | INVALID_DATA | Invalid item name or description |
+| 422 | INVALID_DATA | Invalid room name |
+| 429 | LIMIT_REACHED | Room ID limit reached |
+| 429 | LIMIT_REACHED | Item ID limit reached |
+| 501 | STORAGE_FAILED | Storage operation failed |
 
-19 distinct response/event codes; 15 requests. Auction business rules and database schema unchanged.
+19 distinct response/event codes; 14 requests. The first queued item starts automatically when the room is idle. Other auction rules and the database schema are unchanged.
