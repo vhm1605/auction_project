@@ -2,12 +2,18 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace data {
+// Room IDs use the full positive range of PostgreSQL INTEGER.
+inline constexpr int MAX_ROOM_ID = std::numeric_limits<int32_t>::max();
+inline constexpr int MAX_ITEM_ID = 999999;
+
 struct User {
   std::string username;
   std::string salt_hex;
@@ -33,17 +39,24 @@ struct Room {
   std::vector<Item> items; // FIFO by creation order
   int active_id = 0;
 };
+// New rooms are appended in ID order. Map iterators stay valid across insertions.
+using Rooms = std::map<int, Room>;
+struct Reply {
+  std::string line;
+  Rooms::const_iterator next_room{};
+  size_t rooms_left = 0;
+};
 struct Client {
-  int fd = -1;
   std::string username, input_line;
-  std::deque<std::string> output;
+  std::deque<Reply> output;
   size_t output_offset = 0, queued_bytes = 0;
   bool closing = false, drop = false;
 };
 struct State {
   std::unordered_map<std::string, User> users;
-  std::unordered_map<int, Room> rooms;
+  Rooms rooms;
   std::unordered_map<int, Client> clients;
-  int next_room_id = 1, next_item_id = 1;
+  int64_t next_room_id = 1; // Can hold MAX_ROOM_ID + 1 after the last allocation.
+  int next_item_id = 1;
 };
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <vector>
 #include <utility>
@@ -8,6 +9,7 @@ namespace protocol {
 // Application-layer status codes; request identifiers are uppercase keywords.
 // All wire lines terminate with CRLF. Space separates fields; quote text as needed.
 inline constexpr char CRLF[] = "\r\n";
+using Fields = std::initializer_list<std::string>;
 enum class Code : int {
   CONNECTED = 100,
   ITEM_STARTED = 110,
@@ -32,20 +34,15 @@ enum class Code : int {
 
 /** @brief Validate request keyword and number of fields (including keyword). */
 inline bool valid_request(const std::string& name, std::size_t count) {
-  if (name == "HELP") return count == 1;
-  if (name == "EXIT") return count == 1;
-  if (name == "REGISTER") return count == 3;
-  if (name == "LOGIN") return count == 3;
-  if (name == "LOGOUT") return count == 1;
-  if (name == "CREATE_ROOM") return count == 2;
-  if (name == "LIST_ROOMS") return count == 1;
-  if (name == "JOIN_ROOM") return count == 2;
-  if (name == "LEAVE_ROOM") return count == 1;
-  if (name == "ADD_ITEM") return count == 5;
-  if (name == "WITHDRAW_ITEM") return count == 2;
-  if (name == "LIST_ITEMS") return count == 1;
-  if (name == "BID") return count == 2;
-  if (name == "BUY_NOW") return count == 1;
+  struct RequestSpec { const char* name; std::size_t fields; };
+  static constexpr RequestSpec requests[] = {
+    {"REGISTER", 3}, {"LOGIN", 3}, {"LOGOUT", 1},
+    {"CREATE_ROOM", 2}, {"LIST_ROOMS", 1}, {"JOIN_ROOM", 2}, {"LEAVE_ROOM", 1},
+    {"ADD_ITEM", 5}, {"LIST_ITEMS", 1}, {"WITHDRAW_ITEM", 2},
+    {"BID", 3}, {"BUY_NOW", 2}, {"HELP", 1}, {"EXIT", 1}
+  };
+  for (const auto& request : requests)
+    if (name == request.name) return count == request.fields;
   return false;
 }
 
@@ -89,6 +86,7 @@ inline std::string encode_field(const std::string& field) {
 /** @brief Parse space-separated tokens with optional quoted fields. */
 inline bool parse(const std::string& line, std::vector<std::string>& fields) {
   fields.clear();
+  if (line.find('|') != std::string::npos) return false; // Reject legacy syntax, even inside quotes.
   std::size_t i = 0;
   while (i < line.size()) {
     if (line[i] == ' ') return false;
@@ -112,7 +110,6 @@ inline bool parse(const std::string& line, std::vector<std::string>& fields) {
         field += line[i++];
       }
     }
-    if (field.find('|') != std::string::npos) return false;
     fields.push_back(std::move(field));
     if (i == line.size()) break;
     if (line[i++] != ' ' || i == line.size()) return false;
@@ -120,17 +117,12 @@ inline bool parse(const std::string& line, std::vector<std::string>& fields) {
   return !fields.empty();
 }
 
-/** @brief Format response with fixed code and message name; existing internal payload fields are pipe-separated. */
-inline std::string format(Code code, const std::string& fields = {}) {
+/** @brief Encode each field separately and join fields with a single space. */
+inline std::string format(Code code, Fields fields = {}) {
   std::string line = std::to_string(static_cast<int>(code)) + " " + message_name(code);
-  if (fields.empty()) return line;
-  std::size_t start = 0;
-  for (;;) {
-    const auto end = fields.find('|', start);
+  for (const auto& field : fields) {
     line += ' ';
-    line += encode_field(fields.substr(start, end == std::string::npos ? end : end - start));
-    if (end == std::string::npos) break;
-    start = end + 1;
+    line += encode_field(field);
   }
   return line;
 }

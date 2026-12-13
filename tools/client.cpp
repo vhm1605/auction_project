@@ -5,86 +5,93 @@
 #include <vector>
 #include <csignal>
 #include <cerrno>
-#include <cstring>
+#include <string_view>
 #include <iostream>
 #include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-
 struct MenuCommand {
-    const char* name;
-    const char* label;
-    std::vector<const char*> fields;
+  const char* name;
+  const char* label;
+  std::vector<const char*> fields;
 };
 static const std::vector<MenuCommand> commands = {
-    {"EXIT", "Exit", {}},
-    {"REGISTER", "Register", {"Username", "Password"}},
-    {"LOGIN", "Login", {"Username", "Password"}},
-    {"LOGOUT", "Logout", {}},
-    {"CREATE_ROOM", "Create room", {"Room name"}},
-    {"LIST_ROOMS", "List rooms", {}},
-    {"JOIN_ROOM", "Join room", {"Room ID"}},
-    {"LEAVE_ROOM", "Leave room", {}},
-    {"ADD_ITEM", "Add item", {"Item name", "Description", "Starting price", "Buy now price"}},
-    {"LIST_ITEMS", "List items", {}},
-    {"WITHDRAW_ITEM", "Withdraw item", {"Item ID"}},
-    {"BID", "Place bid", {"Bid amount"}},
-    {"BUY_NOW", "Buy now", {}},
-    {"HELP", "Help", {}}
+  {"EXIT", "Exit", {}},
+  {"REGISTER", "Register", {"Username", "Password"}},
+  {"LOGIN", "Login", {"Username", "Password"}},
+  {"LOGOUT", "Logout", {}},
+  {"CREATE_ROOM", "Create room", {"Room name"}},
+  {"LIST_ROOMS", "List rooms", {}},
+  {"JOIN_ROOM", "Join room", {"Room ID"}},
+  {"LEAVE_ROOM", "Leave room", {}},
+  {"ADD_ITEM", "Add item", {"Item name", "Description", "Starting price", "Buy now price"}},
+  {"LIST_ITEMS", "List items", {}},
+  {"WITHDRAW_ITEM", "Withdraw item", {"Item ID"}},
+  {"BID", "Place bid", {"Active item ID", "Bid amount"}},
+  {"BUY_NOW", "Buy now", {"Active item ID"}},
+  {"HELP", "Help", {}}
 };
 
 /**
  * @brief Print the numbered client menu.
  */
 static void print_menu() {
-    std::cout << "\n===== AUCTION MENU =====\n";
-    for (size_t i = 1; i < commands.size(); ++i)
-        std::cout << i << ". " << commands[i].label << '\n';
-    std::cout << "0. Exit\nChoice: " << std::flush;
+  std::cout << "\n===== AUCTION MENU =====\n";
+  for (size_t i = 1; i < commands.size(); ++i)
+    std::cout << i << ". " << commands[i].label << '\n';
+  std::cout << "0. Exit\nChoice: " << std::flush;
 }
 
 /**
  * @brief Collect command fields without blocking socket notifications.
  */
 class MenuInput {
-    size_t choice = 0, field = 0;
-    bool collecting = false;
-    std::string command;
+  size_t choice = 0, field = 0;
+  bool collecting = false;
+  std::string command;
 public:
-    void prompt() const {
-        std::cout << (collecting ? commands[choice].fields[field] : "Choice")
-                  << ": " << std::flush;
+  void prompt() const {
+    std::cout << (collecting ? commands[choice].fields[field] : "Choice") << ": " << std::flush;
+  }
+  bool accept(const std::string& line, std::string& output) {
+    if (!collecting) {
+      int64_t number = 0;
+      const auto last_choice = static_cast<int64_t>(commands.size() - 1);
+      if (line != "0" && !network::parse_positive(line, number, last_choice)) {
+        std::cout << "Invalid choice.\n"; prompt(); return false;
+      }
+      choice = static_cast<size_t>(number);
+      field = 0;
+      command = commands[choice].name;
+      collecting = !commands[choice].fields.empty();
+      if (collecting) { prompt(); return false; }
+    } else {
+      if (line == "/cancel") {
+        collecting = false; command.clear(); print_menu(); return false;
+      }
+      const std::string encoded = protocol::encode_field(line);
+      if (line.empty() || line.find('|') != std::string::npos ||
+          line.find('\r') != std::string::npos || line.find('\0') != std::string::npos ||
+          command.size() + encoded.size() + 1 > network::MAX_LINE) {
+        std::cout << "Invalid input. Retry or enter /cancel.\n"; prompt(); return false;
+      }
+      command += ' '; command += encoded;
+      if (++field < commands[choice].fields.size()) { prompt(); return false; }
+      collecting = false;
     }
-    bool accept(const std::string& line, std::string& output) {
-        if (!collecting) {
-            int64_t number = 0;
-            if (line != "0" && !network::parse_positive(line, number,
-                    static_cast<int64_t>(commands.size() - 1))) {
-                std::cout << "Invalid choice.\n"; prompt(); return false;
-            }
-            choice = static_cast<size_t>(number);
-            field = 0;
-            command = commands[choice].name;
-            collecting = !commands[choice].fields.empty();
-            if (collecting) { prompt(); return false; }
-        } else {
-            if (line == "/cancel") {
-                collecting = false; command.clear(); print_menu(); return false;
-            }
-            if (line.empty() || line.find('|') != std::string::npos ||
-                line.find('\r') != std::string::npos || line.find('\0') != std::string::npos ||
-                command.size() + protocol::encode_field(line).size() + 1 > network::MAX_LINE) {
-                std::cout << "Invalid input. Retry or enter /cancel.\n"; prompt(); return false;
-            }
-            command += ' '; command += protocol::encode_field(line);
-            if (++field < commands[choice].fields.size()) { prompt(); return false; }
-            collecting = false;
-        }
-        output = command; command.clear(); return true;
-    }
+    output = command; command.clear(); return true;
+  }
 };
+
+static bool parse_response(const std::string& line, std::vector<std::string>& fields) {
+  int64_t numeric = 0;
+  if (!protocol::parse(line, fields) || fields.size() < 2 || fields[0].size() != 3 ||
+      !network::parse_positive(fields[0], numeric, 599) || numeric < 100) return false;
+  const std::string_view name = protocol::message_name(static_cast<protocol::Code>(numeric));
+  return name != "UNKNOWN_STATUS" && fields[1] == name;
+}
 
 // Text-based TCP client. Can receive server notifications while keyboard is idle.
 int main(int argc, char* argv[]) {
@@ -132,19 +139,14 @@ int main(int argc, char* argv[]) {
           }
           incoming.pop_back();
           std::vector<std::string> fields;
-          int64_t numeric = 0;
-          if (!protocol::parse(incoming, fields) || fields.size() < 2 || fields[0].size() != 3 ||
-              !network::parse_positive(fields[0], numeric, 599) || numeric < 100 ||
-              std::string(protocol::message_name(static_cast<protocol::Code>(numeric))) == "UNKNOWN_STATUS" ||
-              fields[1] != protocol::message_name(static_cast<protocol::Code>(numeric))) {
+          if (!parse_response(incoming, fields)) {
             std::cerr << "Invalid server message code or fields\n"; close(fd); return 1;
           }
-          std::cout << "\n[SERVER] " << fields[0] << ' '
-                    << protocol::message_name(static_cast<protocol::Code>(numeric));
+          std::cout << "\n[SERVER] " << fields[0] << ' ' << fields[1];
           for (std::size_t j = 2; j < fields.size(); ++j)
             std::cout << ' ' << protocol::encode_field(fields[j]);
           std::cout << '\n' << std::flush;
-          if (numeric == 200 && fields.size() == 3 && fields[2] == "EXIT") { close(fd); return 0; }
+          if (fields[0] == "200" && fields.size() == 3 && fields[2] == "EXIT") { close(fd); return 0; }
           incoming.clear();
           if (input_open) menu.prompt();
         } else if ((!incoming.empty() && incoming.back() == '\r') ||

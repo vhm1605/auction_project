@@ -4,12 +4,15 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
-#include <iostream>
 #include <limits>
 #include <memory>
 
 namespace {
 using Result = std::unique_ptr<PGresult, decltype(&PQclear)>;
+constexpr char ACTIVATE_ITEM_SQL[] =
+    "UPDATE items SET status='ACTIVE',highest_price=start_price,notifications=0,next_notice_ms=0 "
+    "WHERE id=$1 AND room_id=$2 AND status='QUEUED'";
+
 std::string num(int64_t n) { return std::to_string(n); }
 
 bool parse_int(const char* text, int64_t& value, int64_t min, int64_t max) {
@@ -88,7 +91,7 @@ bool PostgresPersistence::transaction(
   return true;
 }
 
-bool PostgresPersistence::load_table(data::State& state, const char* sql, int type) {
+bool PostgresPersistence::load_table(data::State& state, const char* sql, Table table) {
   Result r(nullptr, &PQclear);
   if (!connection_ || !query_result(connection_, sql, {}, r) || PQresultStatus(r.get()) != PGRES_TUPLES_OK) {
     last_error_ = connection_ ? PQerrorMessage(connection_) : "Not connected";
@@ -97,23 +100,23 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, int ty
   int rows = PQntuples(r.get());
   for (int row = 0; row < rows; ++row) {
     auto get = [&](int col) -> std::string { return PQgetisnull(r.get(),row,col) ? "" : PQgetvalue(r.get(),row,col); };
-    if (type == 0) {
+    if (table == Table::Users) {
       data::User u; u.username=get(0); u.salt_hex=get(1); u.password_hash_hex=get(2);
       if (!network::valid_username(u.username) || u.salt_hex.size()!=32 || u.password_hash_hex.size()!=64) return false;
       std::string key = u.username;
       if (!state.users.emplace(key, std::move(u)).second) return false;
-    } else if (type == 1) {
+    } else if (table == Table::Rooms) {
       int64_t id=0;
-      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,999999) ||
+      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,data::MAX_ROOM_ID) ||
           !network::valid_text(get(1),64) || !state.users.count(get(2))) return false;
       data::Room room; room.id=static_cast<int>(id); room.name=get(1); room.owner=get(2);
       if (!state.rooms.emplace(room.id,std::move(room)).second) return false;
-      state.next_room_id=std::max(state.next_room_id,static_cast<int>(id)+1);
+      state.next_room_id=std::max(state.next_room_id,id+1);
     } else {
       // Items may be loaded from multiple historical auctions after a restart.
       int64_t id=0,rid=0,start=0,buy=0,highest=0,final=0,notices=0,deadline=0;
-      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,999999) ||
-          !parse_int(PQgetvalue(r.get(),row,1),rid,1,999999) ||
+      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,data::MAX_ITEM_ID) ||
+          !parse_int(PQgetvalue(r.get(),row,1),rid,1,data::MAX_ROOM_ID) ||
           !parse_int(PQgetvalue(r.get(),row,5),start,1,network::MAX_PRICE) ||
           !parse_int(PQgetvalue(r.get(),row,6),buy,1,network::MAX_PRICE) ||
           !parse_int(PQgetvalue(r.get(),row,7),highest,1,network::MAX_PRICE) ||
@@ -156,10 +159,11 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, int ty
 
 bool PostgresPersistence::load_state(data::State& state) {
   state=data::State{};
-  if (!load_table(state,"SELECT username,salt_hex,password_hash_hex FROM users ORDER BY username",0) ||
-      !load_table(state,"SELECT id,name,owner FROM rooms ORDER BY id",1) ||
+  if (!load_table(state,"SELECT username,salt_hex,password_hash_hex FROM users ORDER BY username", Table::Users) ||
+      !load_table(state,"SELECT id,name,owner FROM rooms ORDER BY id", Table::Rooms) ||
       !load_table(state,"SELECT id,room_id,name,description,seller,start_price,buy_now_price,highest_price,"
-                       "highest_bidder,buyer,final_price,status,notifications,next_notice_ms FROM items ORDER BY id",2)) {
+                       "highest_bidder,buyer,final_price,status,notifications,next_notice_ms FROM items ORDER BY id",
+                      Table::Items)) {
     if (last_error_.empty()) last_error_="Invalid persistent data, or schema is missing";
     return false;
   }
@@ -185,9 +189,7 @@ bool PostgresPersistence::withdraw_item(int room_id,int item_id) {
                {num(item_id),num(room_id)},true);
 }
 bool PostgresPersistence::activate_item(int room_id,int item_id) {
-  return query("UPDATE items SET status='ACTIVE',highest_price=start_price,notifications=0,next_notice_ms=0 "
-               "WHERE id=$1 AND room_id=$2 AND status='QUEUED'",
-               {num(item_id),num(room_id)},true);
+  return query(ACTIVATE_ITEM_SQL, {num(item_id), num(room_id)}, true);
 }
 bool PostgresPersistence::save_bid(int item_id,const std::string& bidder,int64_t amount,int64_t deadline) {
   return transaction({
@@ -209,9 +211,7 @@ bool PostgresPersistence::finish_item(int sold_id,const std::string& buyer,int64
      {num(sold_id),buyer,num(amount),num(notices),num(room_id)}}
   };
   if (next_item_id>0) {
-    stmts.push_back({"UPDATE items SET status='ACTIVE',highest_price=start_price,notifications=0,next_notice_ms=0 "
-                     "WHERE id=$1 AND room_id=$2 AND status='QUEUED'",
-                     {num(next_item_id),num(room_id)}});
+    stmts.push_back({ACTIVATE_ITEM_SQL, {num(next_item_id), num(room_id)}});
   }
   return transaction(stmts);
 }

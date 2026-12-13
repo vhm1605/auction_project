@@ -2,6 +2,7 @@
 #include "server_state.h"
 #include <libpq-fe.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace persistence {
@@ -32,6 +33,7 @@ private:
   std::string last_error_;
   bool query(const char* sql, const std::vector<std::string>& params, bool one_row = false);
   bool transaction(const std::vector<std::pair<std::string,std::vector<std::string>>>& statements);
-  bool load_table(data::State& state, const char* sql, int table_type);
+  enum class Table { Users, Rooms, Items };
+  bool load_table(data::State& state, const char* sql, Table table);
 };
 }

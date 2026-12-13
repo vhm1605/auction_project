@@ -42,7 +42,9 @@
              /activity_logs
 ```
 
-Mỗi người đăng nhập chỉ có một `socket_fd` và một `room_id`. Giá và trạng thái vật phẩm **chỉ thay đổi trong một event loop**, loại bỏ tranh chấp giữa các client dù nhiều socket cùng gửi BID tại một thời điểm. Client đăng nhập tự động rời phòng khi LOGOUT hoặc mất kết nối TCP.
+Mỗi tài khoản chỉ có một phiên đăng nhập và chỉ được tham gia một phòng tại một thời điểm. `session_user()` dùng `find()` để tra tài khoản và kiểm tra socket có khớp với phiên đăng nhập hay không. Khi người dùng đăng xuất hoặc mất kết nối TCP, `end_session()` đưa người dùng ra khỏi phòng và giải phóng phiên.
+
+Server xử lý lần lượt các lệnh trong một vòng lặp sự kiện. Chỉ vòng lặp này được thay đổi giá và trạng thái vật phẩm, kể cả khi nhiều client gửi `BID` cùng lúc.
 
 ### Luồng `recv`/`send`
 
@@ -61,7 +63,9 @@ TCP bytes -> recv(fd, buf, 4096) -> append characters to input_line
                    send(fd, partial bytes, MSG_NOSIGNAL)
 ```
 
-Giới hạn: 2048 bytes mỗi lệnh; tối đa 64 KiB pending output mỗi client; 200 clients, 100 rooms, 100 items per room, 1000 accounts. Client quá chậm có thể bị ngắt để tránh chiếm RAM.
+Mỗi lệnh dài tối đa 2.048 byte. Hàng đợi gửi của mỗi client chứa tối đa 64 KiB. Với `LIST_ROOMS`, server ghi nhận số phòng khi nhận lệnh và gửi dần từng dòng theo ID tăng dần. Phòng tạo sau thời điểm đó sẽ xuất hiện trong lần liệt kê tiếp theo.
+
+Server không đặt hạn mức riêng cho số phòng. ID phòng dùng toàn bộ miền số nguyên dương của kiểu `INTEGER` trong PostgreSQL, từ 1 đến 2.147.483.647. Bộ đếm `next_room_id` dùng 64 bit để tránh tràn số sau khi cấp ID cuối cùng. ID vật phẩm vẫn từ 1 đến 999.999. Mỗi người chỉ được ở một phòng tại một thời điểm.
 
 ## 3. Trạng thái vật phẩm và thời gian
 
@@ -71,7 +75,7 @@ Giới hạn: 2048 bytes mỗi lệnh; tối đa 64 KiB pending output mỗi cli
               v
            QUEUED ---- WITHDRAW_ITEM ----> WITHDRAWN
               |
-        START / auto next
+        auto next
               |
               v
            ACTIVE ---- BUY_NOW ------> SOLD (instant)
@@ -92,23 +96,25 @@ Giới hạn: 2048 bytes mỗi lệnh; tối đa 64 KiB pending output mỗi cli
 
 *BID mới ở bất kỳ mốc nào trước khi bán* sẽ đặt lại timer 180 giây và số thông báo về 0. Server sử dụng `steady_clock` để đo thời gian, không dựa vào việc chỉnh đồng hồ hệ thống. Nếu chưa có BID thì vật phẩm ACTIVE không tự kết thúc (đề bài chỉ đặt điều kiện kết thúc dựa trên lần BID gần nhất).
 
-Cùng một phiên xử lý, nếu hai client cùng gửi BID, server xử lý lần lượt; người đến sau chỉ hợp lệ nếu giá mới lớn hơn giá hiện tại tối thiểu 10.000đ. `BUY_NOW` và kết thúc BID đều chỉ ghi SOLD một lần.
+Server kiểm tra ID trong `BID item_id amount` và `BUY_NOW item_id` với vật phẩm đang đấu trong phòng trước khi ghi giao dịch. Nếu Carol và Bob cùng gửi `BUY_NOW 4`, lệnh xử lý trước sẽ mua món 4. Khi món 5 đã lên đấu, lệnh còn lại nhận `409 INVALID_STATE "Active item changed"`. Lệnh `BID 4 110000` đến muộn cũng bị từ chối. Món 5 giữ nguyên giá và chưa có người mua.
+
+Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử lý lần lượt. Giá sau phải cao hơn giá hiện tại ít nhất 10.000 đồng và thấp hơn giá mua ngay.
 
 ## 4. Yêu cầu secure coding
 
 | Nội dung | Cách phòng tránh trong code |
 |---|---|
-| **Text-oriented protocol** | Mỗi câu lệnh kết thúc bằng CRLF, phân cách bằng dấu cách; không suy đoán `recv` = một message; UTF-8 validation cho room/item text |
+| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được, trừ `\|`. |
 | **Buffer overflow** | `std::string` với giới hạn rõ 2048 bytes; input > giới hạn bị từ chối; giới hạn 64 KiB hàng đợi gửi; không `strcpy`, không `gets` |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra trước khi +10000 |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, giới hạn `fd < FD_SETSIZE`, không giữ iterator bị invalidation khi đóng client |
-| **Authorization** | server gắn socket với account sau LOGIN; chỉ owner được thêm/rút/START; chỉ thành viên phòng mới xem/bid/mua |
+| **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | maximum users/rooms/items/clients; work quota mỗi lần đọc/accept; disconnect slow receivers |
+| **Resource exhaustion** | Giới hạn lượng công việc mỗi lần đọc, ghi và nhận kết nối. Server ngắt kết nối nếu hàng đợi gửi bị đầy. |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | bảng `activity_logs` trong PostgreSQL và file `activity.log` 0600; không ghi mật khẩu |
 
-Lưu ý: không có TLS, brute-force protection, chống replay, thanh toán hoặc cơ chế phục hồi phiên đấu. Không thể coi đây là ứng dụng tài chính production.
+Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi động lại. Người dùng phải kết nối, đăng nhập và vào phòng lại. Đồ án chưa hỗ trợ TLS, giới hạn số lần thử mật khẩu, chống phát lại thông điệp hay thanh toán.
 
 ## 5. Checklist chấm điểm (20 điểm)
 
@@ -117,11 +123,11 @@ Lưu ý: không có TLS, brute-force protection, chống replay, thanh toán ho�
 | Xử lý truyền dòng | 1 | `server.cpp` -> `receive_from()`, `client.cpp` -> stdin/socket buffering |
 | Cơ chế vào/ra socket server | 2 | `server.cpp` -> `run()`, `select()`, `send_to()` |
 | Đăng ký/quản lý tài khoản | 2 | `REGISTER`; `persistence_pg.cpp` + PBKDF2 trong `persistence.cpp` |
-| Đăng nhập/quản lý phiên | 2 | `LOGIN`, `LOGOUT`, `disconnect_client()` |
-| Kiểm soát quyền phòng | 1 | `joined_room()`, `room->owner` checks |
+| Đăng nhập/quản lý phiên | 2 | `LOGIN`, `LOGOUT`, `session_user()`, `end_session()` |
+| Kiểm soát quyền phòng | 1 | `joined_room()` và kiểm tra `room.owner` trong `item_command()` |
 | Tạo phòng đấu giá | 1 | `CREATE_ROOM` |
 | Liệt kê phòng | 1 | `LIST_ROOMS` |
-| Tạo vật phẩm đấu giá | 3 | `ADD_ITEM`, `START`, `start_next()` |
+| Tạo vật phẩm đấu giá | 3 | `ADD_ITEM`, `start_next()` |
 | Xóa/rút vật phẩm | 1 | `WITHDRAW_ITEM` (chỉ QUEUED) |
 | Tham gia phòng | 2 | `JOIN_ROOM`, `LEAVE_ROOM`, check 1 room/user |
 | Tố giá | 2 | `BID`, `check_timers()`, `finish_item()` |
@@ -135,52 +141,28 @@ Lưu ý: không có TLS, brute-force protection, chống replay, thanh toán ho�
 1. Mở server ở Terminal 1; mở 3 client ở Terminal 2/3/4.
 2. Đăng ký + đăng nhập Alice, Bob, Carol; thử đăng nhập Bob lần thứ hai từ client khác và chứng minh bị từ chối.
 3. Alice tạo room 1; Bob và Carol tham gia; Bob thử JOIN phòng khác (bị từ chối).
-4. Bob thử ADD_ITEM và START (bị từ chối vì không là chủ phòng).
-5. Alice ADD_ITEM 3 vật phẩm; WITHDRAW vật phẩm thứ 2 lúc còn QUEUED.
-6. Alice START; thử WITHDRAW item đầu tiên (bị từ chối vì ACTIVE).
-7. Bob BID dưới mức +10000 (bị từ chối), sau đó BID hợp lệ; xem broadcast ở các client.
-8. Carol BID cao hơn; chạy timer demo 5s +2s, 3 NOTICE, SOLD; item 3 tự START.
-9. Bob BUY_NOW item 3; xem SOLD ngay; thử BID thêm sau khi hết hàng.
+4. Bob thử `ADD_ITEM` và bị từ chối vì không phải chủ phòng.
+5. Alice thêm 3 món. Giả sử các món có ID 1, 2, 3. Món 1 có giá khởi điểm 100.000 đồng và giá mua ngay 200.000 đồng.
+6. Món 1 tự động lên đấu. Alice thử `WITHDRAW_ITEM 1` và bị từ chối, sau đó rút được món đang chờ bằng `WITHDRAW_ITEM 2`.
+7. Bob thử `BID 1 105000` rồi `BID 1 110000`. Cả phòng chỉ nhận thông báo cho lần tố giá hợp lệ.
+8. Carol gửi `BID 1 120000`. Sau 3 thông báo, Carol mua được món 1 và món 3 tự động lên đấu.
+9. Bob gửi `BUY_NOW 1` và nhận lỗi 409. Kiểm tra `LIST_ITEMS` thấy `ACTIVE=3`, sau đó gửi `BUY_NOW 3` để mua món 3.
 10. Kiểm tra PostgreSQL (`users`, `rooms`, `items`, `bids`, `activity_logs`) và `activity.log`; restart server và xem các phòng/vật phẩm vẫn còn.
 
-## 7. Kiểm thử đã thiết kế
+## 7. Client và giao thức
 
-`tests/integration_test.py` kiểm thử qua **socket TCP thực tế**, không chỉ gọi hàm trực tiếp. Gồm coalesced/fragmented messages, quyền truy cập, login duplicate, tăng giá 10k, integer quá lớn, buy now, ba mốc NOTICE, thứ tự FIFO, persist account/phòng/vật phẩm/giá, kiểm tra bảng PostgreSQL và không lưu plaintext password.
+Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `select()` ngay cả khi người dùng đang nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
 
-## 8. Terminal client
+`include/protocol.h` định nghĩa 14 lệnh, 19 mã phản hồi và cách xử lý dấu nháy. Server kiểm tra cú pháp và số trường trong `command()` trước khi xử lý tài khoản, phòng (`room_command()`) và vật phẩm (`item_command()`). Client kiểm tra mã và tên thông báo theo [đặc tả giao thức](PROTOCOL.md).
 
-Client C++ sử dụng menu đánh số và nhập từng tham số. Client tự tạo lệnh TCP và dùng select() để nhận thông báo bất đồng bộ.
+## 8. Lưu trữ PostgreSQL
 
-## 9. Lớp lưu trữ PostgreSQL (bổ sung)
+- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`. Với database cũ có giới hạn ID phòng 999.999, chạy [migrate_room_ids.sql](database/migrate_room_ids.sql) một lần theo [hướng dẫn nâng cấp](PROTOCOL.md#room-ids-and-database-upgrades).
+- Một tiến trình server quản lý trạng thái trong RAM. `src/persistence_pg.cpp` dùng `PQexecParams` để truyền tham số. Server chỉ cập nhật RAM khi thao tác ghi tương ứng thành công.
+- Mỗi lần tố giá, server cập nhật vật phẩm và ghi lịch sử giá trong cùng một giao dịch. Khi bán, server ghi kết quả và kích hoạt món kế tiếp theo FIFO trong một giao dịch khác. Sau khi PostgreSQL xác nhận, server mới thông báo cho phòng.
+- `load_state()` nạp lại tài khoản, phòng và vật phẩm. ID kế tiếp bằng ID lớn nhất cộng một. Server dùng mốc thời gian lưu trong `next_notice_ms` để khôi phục lịch thông báo, sau đó đo thời gian bằng `steady_clock`.
+- `logger.cpp` ghi cả `activity_logs` và `activity.log`. Nếu ghi nhật ký PostgreSQL thất bại, server báo lỗi qua `stderr` và vẫn thử ghi file.
 
-```text
-[C++ terminal client] -- TCP text --> [C++17 server: select()]
-                                              |
-                                        PostgreSQL libpq
-                                              |
-          +--------------+----------+---------+--------------+
-          |              |          |         |              |
-         users          rooms      items     bids       activity_logs
-```
+## 9. Kiểm thử
 
-- `database/schema.sql`: tạo 5 bảng, PK/FK/CHECK constraints, unique partial index giới hạn 1 vật phẩm ACTIVE/phòng.
-- `src/persistence_pg.cpp`: `PQconnectdb`, `PQexecParams` và các hàm `create_room`, `create_item`, `withdraw_item`, `save_bid`, `save_notice`, `finish_item`.
-- Server **không cập nhật cache RAM nếu INSERT/UPDATE của hành động đó thất bại**. Các sự kiện quan trọng như BID + lịch sử giá, SOLD + kích hoạt hàng kế tiếp dùng SQL transaction.
-- `load_state()` đọc `users`, `rooms`, `items` khi khởi động, khôi phục next ID bằng `max(id)+1`, khôi phục trạng thái ACTIVE và mốc NOTICE từ epoch milliseconds; tính thời gian trong phiên bằng `steady_clock`.
-- Dùng một server duy nhất quản lý state để tránh các tiến trình khác nhau làm sai thứ tự giá đặt; PostgreSQL bảo vệ tính bền vững dữ liệu và ràng buộc, không thay thế cơ chế khóa phân tán trong mô hình nhiều server.
-- `logger.cpp` vẫn ghi `activity.log` để phục vụ demo, đồng thời ghi PostgreSQL `activity_logs`. Nếu DB log riêng thất bại, server báo warning ở stderr; các phép cập nhật nghiệp vụ kiểm tra lỗi SQL trước khi thông báo thành công.
-- Phiên TCP không được lưu vì socket descriptor không có ý nghĩa sau restart. Thành viên đăng nhập lại, JOIN lại phòng cũ.
-
-### Kiểm thử mới
-
-`tests/run_postgres_tests.py` tạo schema kiểm thử tạm, chạy `integration_test.py` qua TCP thật; truy vấn trực tiếp các bảng và dọn schema. Khi chỉ có libpq headers mà chưa có server PostgreSQL, mới kiểm tra được **biên dịch**, chưa thể xác nhận tích hợp DB runtime.
-
-
-## Protocol status codes (current version)
-
-The authoritative wire format is [PROTOCOL.md](PROTOCOL.md): space-separated keyword requests, numeric-only status code plus optional space-separated fields, quoted text, CRLF framing. `include/protocol.h` defines status codes. Any older framing examples above are superseded by this specification.
-
-
-Current wire format: see PROTOCOL.md. No pipe separators or symbolic response names are transmitted; old examples are superseded.
-
-Message classes: 1xx notification/event; 2xx success/data; 4xx client errors; 5xx server errors; 3xx reserved.
+`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử các giới hạn ID phòng rồi dọn schema. Xem [cách chạy và kết quả](TEST_RESULTS.md).

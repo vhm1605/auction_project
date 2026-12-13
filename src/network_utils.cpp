@@ -1,6 +1,5 @@
 #include "network_utils.h"
 #include <cerrno>
-#include <cctype>
 #include <fcntl.h>
 #include <sys/socket.h>
 
@@ -23,17 +22,7 @@ bool send_all(int fd, const void* data, size_t length) {
   return true;
 }
 
-std::vector<std::string> split(const std::string& s, char sep) {
-  std::vector<std::string> out;
-  size_t start = 0;
-  for (size_t i = 0; i < s.size(); ++i) {
-    if (s[i] == sep) { out.push_back(s.substr(start, i - start)); start = i + 1; }
-  }
-  out.push_back(s.substr(start));
-  return out;
-}
-
-// Accept printable ASCII only; reject protocol separators and control bytes.
+// Accept printable ASCII text, excluding the reserved vertical bar.
 bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
   if (s.empty() || s.size() > limit) return false;
   for (unsigned char c : s) {
@@ -51,9 +40,7 @@ bool valid_username(const std::string& s) {
 }
 
 bool valid_password(const std::string& s) {
-  if (s.size() < 8 || s.size() > 72) return false;
-  for (unsigned char c : s) if (c < 0x21 || c > 0x7e || c == '|') return false;
-  return true;
+  return s.size() >= 8 && valid_text(s, 72, false);
 }
 
 bool parse_positive(const std::string& s, int64_t& out, int64_t max_value) {

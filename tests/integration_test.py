@@ -34,6 +34,7 @@ class Peer:
             if idx >= 0:
                 assert idx > 0 and self.pending[idx-1] == 13, 'Missing CRLF'
                 msg = self.pending[:idx-1].decode('utf-8')
+                assert '|' not in msg, f'Unexpected pipe in server message: {msg}'
                 assert len(msg) >= 3 and msg[:3].isdigit() and (len(msg) == 3 or msg[3] == ' '), msg
                 fields = shlex.split(msg)
                 assert len(fields) >= 2 and MESSAGE_NAMES.get(fields[0]) == fields[1], msg
@@ -80,10 +81,10 @@ def wait_server(port):
             time.sleep(0.05)
     raise AssertionError('server did not start')
 
-def start(port, data_dir):
+def start(port, data_dir, env=None):
     p = subprocess.Popen([str(BINARY), '--port', str(port), '--data-dir', data_dir,
                           '--bid-timeout','1', '--notice-gap','1'],
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     wait_server(port)
     return p
 
@@ -97,19 +98,28 @@ def main():
         try:
             alice,bob,carol,dave=[Peer(port) for _ in range(4)]
             peers=[alice,bob,carol,dave]
-            assert alice.run('UNKNOWN', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
-            assert alice.run('LOGIN alice', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
-            assert alice.run('LOGIN|alice|TestPass123', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
-            assert alice.run('CREATE_ROOM "unterminated', '400 INVALID_REQUEST "Invalid command or argument count"') == '400 INVALID_REQUEST "Invalid command or argument count"'
+            # Invalid argument counts must fail before authentication or dispatch.
+            for cmd in ('', 'UNKNOWN', 'LOGIN|alice|TestPass123', 'CREATE_ROOM "unterminated',
+                        'REGISTER alice', 'LOGIN alice', 'LOGOUT extra', 'CREATE_ROOM',
+                        'LIST_ROOMS extra', 'JOIN_ROOM', 'LEAVE_ROOM extra', 'ADD_ITEM A B 1',
+                        'LIST_ITEMS extra', 'WITHDRAW_ITEM', 'BID 1', 'BUY_NOW', 'HELP extra', 'EXIT extra'):
+                alice.send(cmd)
+                assert alice.get() == '400 INVALID_REQUEST "Invalid command or argument count"', cmd
+            for password in ('1234567', 'a' * 73, '"abc defg"'):
+                assert alice.run(f'REGISTER alice {password}') == '422 INVALID_DATA "Invalid account format"'
             alice.send_raw(b'HELP\n')
             assert alice.expect('400 INVALID_REQUEST "Invalid line ending"') == '400 INVALID_REQUEST "Invalid line ending"'
             alice.send_raw(b'HELP\r')
             alice.send_raw(b'\n')
-            assert alice.expect('200 OK HELP ')
+            assert alice.expect('200 OK HELP ') == (
+                '200 OK HELP REGISTER LOGIN LOGOUT CREATE_ROOM LIST_ROOMS JOIN_ROOM '
+                'LEAVE_ROOM ADD_ITEM LIST_ITEMS WITHDRAW_ITEM BID BUY_NOW HELP EXIT')
             for peer,name in zip(peers,['alice','bob','carol','dave']):
                 assert peer.run(f'REGISTER {name} TestPass123') == f'200 OK REGISTER {name}'
                 assert peer.run(f'LOGIN {name} TestPass123') == f'200 OK LOGIN {name}'
             assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
+            for cmd in ('CREATE_ROOM "Room|One"', 'CREATE_ROOM  Room', 'CREATE_ROOM Room '):
+                assert alice.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
             assert alice.run('CREATE_ROOM "Equipment auction"') == '200 OK CREATE_ROOM 1 "Equipment auction"'
             assert alice.run('JOIN_ROOM 1',('4', '5')) == '409 INVALID_STATE "Already in a room"'
             assert bob.run('JOIN_ROOM 1') == '200 OK JOIN_ROOM 1 "Equipment auction"'
@@ -121,31 +131,46 @@ def main():
             assert bob.run('START', '400 INVALID_REQUEST') == '400 INVALID_REQUEST "Invalid command or argument count"'
             assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
-            assert alice.run('ADD_ITEM Laptop "Used condition" 100000 200000').startswith('200 OK ADD_ITEM 1')
-            assert alice.expect('110 ITEM_STARTED 1 1 ')
+            item_fields = r'"Laptop Pro" "Used 14\" screen, case A\\B" 100000 200000'
+            assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
+            assert alice.expect('110 ITEM_STARTED 1 1 ') == '110 ITEM_STARTED 1 1 ' + item_fields
             assert alice.run('ADD_ITEM Phone New 50000 90000').startswith('200 OK ADD_ITEM 2')
             assert alice.run('WITHDRAW_ITEM 2') == '200 OK WITHDRAW_ITEM 2'
-            assert bob.expect('113 ITEM_EVENT 1 ADD 1 Laptop')
+            assert bob.expect('113 ITEM_EVENT 1 ADD 1 ') == '113 ITEM_EVENT 1 ADD 1 "Laptop Pro"'
             assert bob.expect('113 ITEM_EVENT 1 WITHDRAW 2')
+            assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 2 ACTIVE=1'
+            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 ACTIVE ' + item_fields + ' 100000 NONE NONE'
+            assert bob.get().startswith('202 ITEM_DATA LIST_ITEMS 2 WITHDRAWN ')
             assert alice.run('ADD_ITEM Mouse USB 10000 50000').startswith('200 OK ADD_ITEM 3')
             assert alice.run('WITHDRAW_ITEM 1',('4', '5')) == '409 INVALID_STATE "Item is not queued"'
-            assert bob.run('BID 105000',('4', '5')).startswith('422 INVALID_DATA "Invalid bid amount"')
-            assert bob.run('BID 9223372036854775808',('4', '5')).startswith('422 INVALID_DATA "Invalid bid amount"')
-            assert alice.run('BID 110000',('4', '5')) == '403 FORBIDDEN "The seller cannot bid on their own item"'
-            bob.send_raw(b'BID 11')
+            for cmd in ('BID|1|110000', 'BID 1|110000', 'BUY_NOW|1'):
+                assert bob.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
+            for cmd in ('BID 110000', 'BUY_NOW'):
+                assert bob.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
+            for cmd in ('BID 0 110000', 'BUY_NOW abc', 'BUY_NOW 1000000'):
+                assert bob.run(cmd) == '422 INVALID_DATA "Invalid item ID"'
+            assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "Active item changed"'
+            assert bob.run('BID 1 105000') == '422 INVALID_DATA "Invalid bid amount"'
+            assert bob.run('BID 1 9223372036854775808') == '422 INVALID_DATA "Invalid bid amount"'
+            assert alice.run('BID 1 110000') == '403 FORBIDDEN "The seller cannot bid on their own item"'
+            assert alice.run('BUY_NOW 1') == '403 FORBIDDEN "The seller cannot buy their own item"'
+            bob.send_raw(b'BID 1 11')
             time.sleep(0.02)
             bob.send_raw(b'0000\r\n')
             assert bob.expect('200 OK BID 1 110000') == '200 OK BID 1 110000'
-            assert carol.run('BID 120000') == '200 OK BID 1 120000'
+            assert carol.run('BID 1 120000') == '200 OK BID 1 120000'
             # Wait through 3 notifications; winner must be most recent highest bidder.
-            assert alice.expect('121 CLOSING_NOTICE 1 1 1/3', timeout=3)
-            assert alice.expect('121 CLOSING_NOTICE 1 1 2/3', timeout=3)
-            assert alice.expect('121 CLOSING_NOTICE 1 1 3/3', timeout=3)
-            assert alice.expect('130 ITEM_SOLD 1 1 carol 120000 BID',timeout=2)
-            assert alice.expect('110 ITEM_STARTED 1 3',timeout=2)
-            assert bob.run('BUY_NOW') == '200 OK BUY_NOW 3 50000'
-            assert alice.expect('130 ITEM_SOLD 1 3 bob 50000 BUY_NOW',timeout=2)
-            assert bob.run('BID 15000',('4', '5')) == '409 INVALID_STATE "No active item"'
+            assert alice.expect('120 NEW_BID 1 1 carol 120000')
+            for count in range(1, 4):
+                assert alice.get() == f'121 CLOSING_NOTICE 1 1 {count}/3 carol 120000'
+            assert alice.get() == '130 ITEM_SOLD 1 1 carol 120000 BID'
+            assert alice.get() == '110 ITEM_STARTED 1 3 Mouse USB 10000 50000'
+            assert bob.run('BUY_NOW 1') == '409 INVALID_STATE "Active item changed"'
+            assert bob.run('BUY_NOW 3') == '200 OK BUY_NOW 3 50000'
+            assert alice.get() == '130 ITEM_SOLD 1 3 bob 50000 BUY_NOW'
+            assert alice.get() == '131 QUEUE_EMPTY 1'
+            assert bob.run('BID 3 15000') == '409 INVALID_STATE "No active item"'
+            assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "No active item"'
             assert bob.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 3 ACTIVE=0')
             assert alice.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert alice.run('CREATE_ROOM "New room"') == '200 OK CREATE_ROOM 3 "New room"'
@@ -155,9 +180,9 @@ def main():
             assert bob.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert carol.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert carol.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
-            assert bob.run('BID 110000') == '200 OK BID 4 110000'
+            assert bob.run('BID 4 110000') == '200 OK BID 4 110000'
             assert alice.expect('121 CLOSING_NOTICE 3 4 1/3', timeout=3)
-            assert carol.run('BID 120000') == '200 OK BID 4 120000'
+            assert carol.run('BID 4 120000') == '200 OK BID 4 120000'
             # The new bid cancels the old pending 2/3 and restarts from 1/3.
             assert alice.expect('121 CLOSING_NOTICE 3 4 1/3', timeout=3)
             assert alice.expect('121 CLOSING_NOTICE 3 4 2/3', timeout=3)
@@ -165,22 +190,25 @@ def main():
             assert alice.expect('130 ITEM_SOLD 3 4 carol 120000 BID', timeout=2)
             assert alice.run('ADD_ITEM RaceBuy Phone 50000 100000') == '200 OK ADD_ITEM 5'
             assert alice.expect('110 ITEM_STARTED 3 5 ')
+            assert alice.run('ADD_ITEM Laptop New 50000 5000000') == '200 OK ADD_ITEM 6'
+            # Both buyers selected item 5 before the server advanced to item 6.
+            ready = threading.Barrier(2, timeout=3)
             outcomes = []
             def buy(peer):
-                peer.send('BUY_NOW')
-                while True:
-                    reply = peer.get()
-                    if reply.startswith('200 OK BUY_NOW') or reply.startswith('409 INVALID_STATE "No active item"'):
-                        outcomes.append(reply)
-                        return
+                ready.wait()
+                outcomes.append(peer.run('BUY_NOW 5'))
             x = threading.Thread(target=buy, args=(bob,))
             y = threading.Thread(target=buy, args=(carol,))
             x.start(); y.start(); x.join(timeout=4); y.join(timeout=4)
-            assert len(outcomes) == 2, outcomes
-            assert sum(v.startswith('200 OK BUY_NOW 5 100000') for v in outcomes) == 1, outcomes
-            assert sum(v.startswith('409 INVALID_STATE "No active item"') for v in outcomes) == 1, outcomes
+            assert sorted(outcomes) == ['200 OK BUY_NOW 5 100000', '409 INVALID_STATE "Active item changed"'], outcomes
             assert alice.expect('130 ITEM_SOLD 3 5 ', timeout=2)
+            assert alice.expect('110 ITEM_STARTED 3 6 ')
+            assert bob.run('BID 5 60000') == '409 INVALID_STATE "Active item changed"'
+            assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
+            assert bob.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 NONE NONE')
             assert alice.run('LOGOUT') == '200 OK LOGOUT'
+            assert bob.expect('111 MEMBER_EVENT 3 LEAVE alice')
+            assert alice.run('LIST_ROOMS') == '401 AUTH_ERROR "Log in first"'
             assert alice.run('LOGIN alice WrongPass',('4', '5')) == '401 AUTH_ERROR "Invalid username or password"'
             assert alice.run('LOGIN alice TestPass123') == '200 OK LOGIN alice'
             assert bob.run('LIST_ROOMS').startswith('200 OK LIST_ROOMS 3')
@@ -201,6 +229,14 @@ def main():
             # 1 online account cannot log in again concurrently
             intruder = Peer(port)
             assert intruder.run('LOGIN bob TestPass123',('4', '5')) == '401 AUTH_ERROR "Account already logged in elsewhere"'
+            # Disconnect releases the session. EXIT must flush replies even after a TCP half-close.
+            bob.close()
+            assert carol.expect('111 MEMBER_EVENT 3 LEAVE bob')
+            intruder.send_raw(b'LOGIN bob TestPass123\r\nEXIT\r\n')
+            intruder.socket.shutdown(socket.SHUT_WR)
+            assert intruder.get() == '200 OK LOGIN bob'
+            assert intruder.get() == '200 OK EXIT'
+            assert not intruder.pending and intruder.socket.recv(1) == b''
             intruder.close()
             print('PASS: register/login, room permissions, FIFO, withdrawal, bids, 3 notices, buy now, TCP framing, bounds')
         finally:
@@ -221,8 +257,9 @@ def main():
             assert user.run('LOGIN bob TestPass123') == '200 OK LOGIN bob'
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
             assert user.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
-            assert user.run('LIST_ITEMS') == '200 OK LIST_ITEMS 2 ACTIVE=0'
+            assert user.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
             assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 250000 120000 carol carol')
+            assert user.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 NONE NONE')
             assert user.run('EXIT') == '200 OK EXIT'
             user.close()
         finally:
