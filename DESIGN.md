@@ -63,9 +63,9 @@ TCP bytes -> recv(fd, buf, 4096) -> append characters to input_line
                    send(fd, partial bytes, MSG_NOSIGNAL)
 ```
 
-Mỗi lệnh dài tối đa 2.048 byte. Hàng đợi gửi của mỗi client chứa tối đa 64 KiB. Với `LIST_ROOMS`, server ghi nhận số phòng khi nhận lệnh và gửi dần từng dòng theo ID tăng dần. Phòng tạo sau thời điểm đó sẽ xuất hiện trong lần liệt kê tiếp theo.
+Mỗi lệnh dài tối đa 2.048 byte. Hàng đợi gửi của mỗi client tự mở rộng theo dữ liệu, không đặt hạn mức dung lượng. Với `LIST_ROOMS`, server ghi nhận số phòng khi nhận lệnh và gửi dần từng dòng theo ID tăng dần. Phòng tạo sau thời điểm đó sẽ xuất hiện trong lần liệt kê tiếp theo.
 
-Server không đặt hạn mức riêng cho số phòng. ID phòng dùng toàn bộ miền số nguyên dương của kiểu `INTEGER` trong PostgreSQL, từ 1 đến 2.147.483.647. Bộ đếm `next_room_id` dùng 64 bit để tránh tràn số sau khi cấp ID cuối cùng. ID vật phẩm vẫn từ 1 đến 999.999. Mỗi người chỉ được ở một phòng tại một thời điểm.
+Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài khoản. ID phòng và vật phẩm vẫn dùng `int` 32-bit / PostgreSQL `INTEGER`; giả định không cạn miền ID. Giữ giới hạn FD của `select()`. Mỗi người chỉ được ở một phòng tại một thời điểm.
 
 ## 3. Trạng thái vật phẩm và thời gian
 
@@ -105,12 +105,12 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 | Nội dung | Cách phòng tránh trong code |
 |---|---|
 | **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được, trừ `\|`. |
-| **Buffer overflow** | `std::string` với giới hạn rõ 2048 bytes; input > giới hạn bị từ chối; giới hạn 64 KiB hàng đợi gửi; không `strcpy`, không `gets` |
+| **Buffer overflow** | `std::string` với giới hạn rõ 2048 bytes; input > giới hạn bị từ chối; không `strcpy`, không `gets` |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra trước khi +10000 |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, giới hạn `fd < FD_SETSIZE`, không giữ iterator bị invalidation khi đóng client |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | Giới hạn lượng công việc mỗi lần đọc, ghi và nhận kết nối. Server ngắt kết nối nếu hàng đợi gửi bị đầy. |
+| **Resource exhaustion** | Giới hạn lượng công việc mỗi vòng để timer không bị bỏ đói; đây không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | bảng `activity_logs` trong PostgreSQL và file `activity.log` 0600; không ghi mật khẩu |
 
@@ -153,11 +153,11 @@ Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi đ�
 
 Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `select()` ngay cả khi người dùng đang nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
 
-`include/protocol.h` định nghĩa 14 lệnh, 19 mã phản hồi và cách xử lý dấu nháy. Server kiểm tra cú pháp và số trường trong `command()` trước khi xử lý tài khoản, phòng (`room_command()`) và vật phẩm (`item_command()`). Client kiểm tra mã và tên thông báo theo [đặc tả giao thức](PROTOCOL.md).
+`include/protocol.h` định nghĩa 14 lệnh, 18 mã phản hồi và cách xử lý dấu nháy. Server kiểm tra cú pháp và số trường trong `command()` trước khi xử lý tài khoản, phòng (`room_command()`) và vật phẩm (`item_command()`). Client kiểm tra mã và tên thông báo theo [đặc tả giao thức](PROTOCOL.md).
 
 ## 8. Lưu trữ PostgreSQL
 
-- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`. Với database cũ có giới hạn ID phòng 999.999, chạy [migrate_room_ids.sql](database/migrate_room_ids.sql) một lần theo [hướng dẫn nâng cấp](PROTOCOL.md#room-ids-and-database-upgrades).
+- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`. Với database cũ còn ràng buộc ID sáu chữ số, chạy [migrate_room_ids.sql](database/migrate_room_ids.sql) một lần theo [hướng dẫn nâng cấp](PROTOCOL.md#room-ids-and-database-upgrades).
 - Một tiến trình server quản lý trạng thái trong RAM. `src/persistence_pg.cpp` dùng `PQexecParams` để truyền tham số. Server chỉ cập nhật RAM khi thao tác ghi tương ứng thành công.
 - Mỗi lần tố giá, server cập nhật vật phẩm và ghi lịch sử giá trong cùng một giao dịch. Khi bán, server ghi kết quả và kích hoạt món kế tiếp theo FIFO trong một giao dịch khác. Sau khi PostgreSQL xác nhận, server mới thông báo cho phòng.
 - `load_state()` nạp lại tài khoản, phòng và vật phẩm. ID kế tiếp bằng ID lớn nhất cộng một. Server dùng mốc thời gian lưu trong `next_notice_ms` để khôi phục lịch thông báo, sau đó đo thời gian bằng `steady_clock`.
@@ -165,4 +165,4 @@ Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận th�
 
 ## 9. Kiểm thử
 
-`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử các giới hạn ID phòng rồi dọn schema. Xem [cách chạy và kết quả](TEST_RESULTS.md).
+`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử danh sách lớn và ID phòng/vật phẩm vượt các trần cũ rồi dọn schema. Xem [cách chạy và kết quả](TEST_RESULTS.md).

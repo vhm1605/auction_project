@@ -46,7 +46,7 @@ def room_session(env):
 
 
 def check_room_ids(db_conn, env):
-    # Seed sparse IDs in the disposable schema to exercise both boundaries.
+    # Seed sparse IDs to exercise the former six-digit limits.
     pg("INSERT INTO rooms(id,name,owner) SELECT n, 'Room ' || n, 'alice' "
        "FROM generate_series(4,2000) AS n", db_conn, env)
     pg("INSERT INTO rooms(id,name,owner) VALUES (999999,'OldLast','alice')", db_conn, env)
@@ -63,21 +63,32 @@ def check_room_ids(db_conn, env):
         assert peer.run('ADD_ITEM Watch New 50000 90000').startswith('200 OK ADD_ITEM ')
         assert peer.expect('110 ITEM_STARTED 1000000 ')
 
-    pg("INSERT INTO rooms(id,name,owner) VALUES (2147483646,'Penultimate','alice')", db_conn, env)
+    # Large list in an existing room: response must exceed the former queue cap.
+    pg("INSERT INTO items(id,room_id,name,description,seller,start_price,buy_now_price,highest_price) "
+       "SELECT n,1000000,'Bulk',repeat('x',240),'alice',50000,90000,50000 "
+       "FROM generate_series(1000000,1000249) AS n", db_conn, env)
     with room_session(env) as peer:
         assert peer.run('JOIN_ROOM 1000000') == '200 OK JOIN_ROOM 1000000 Million'
-        assert peer.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 1 ACTIVE=')
-        assert peer.expect('202 ITEM_DATA LIST_ITEMS ').endswith(' ACTIVE Watch New 50000 90000 50000 NONE NONE')
+        assert peer.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 251 ACTIVE=')
+        rows = [peer.get() for _ in range(251)]
+        assert all(row.startswith('202 ITEM_DATA LIST_ITEMS ') for row in rows)
+        assert rows[0].endswith(' ACTIVE Watch New 50000 90000 50000 NONE NONE')
+        assert rows[-1].startswith('202 ITEM_DATA LIST_ITEMS 1000249 QUEUED ')
+        assert sum(len(row) + 2 for row in rows) > 64 * 1024
+        assert peer.run('ADD_ITEM LargeId New 50000 90000') == '200 OK ADD_ITEM 1000250'
+        assert peer.run('WITHDRAW_ITEM 1000250') == '200 OK WITHDRAW_ITEM 1000250'
         assert peer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
-        assert peer.run('CREATE_ROOM Last') == '200 OK CREATE_ROOM 2147483647 Last'
-        assert peer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
-        assert peer.run('CREATE_ROOM Overflow') == '429 LIMIT_REACHED "Room ID limit reached"'
+        assert peer.run('CREATE_ROOM NextRoom') == '200 OK CREATE_ROOM 1000001 NextRoom'
+        assert peer.run('ADD_ITEM LargeActive New 50000 90000') == '200 OK ADD_ITEM 1000251'
+        assert peer.expect('110 ITEM_STARTED 1000001 1000251 ')
 
     with room_session(env) as peer:
-        assert peer.run('CREATE_ROOM Overflow') == '429 LIMIT_REACHED "Room ID limit reached"'
-        assert peer.run('JOIN_ROOM 2147483648') == '422 INVALID_DATA "Invalid room ID"'
-        assert peer.run('JOIN_ROOM 2147483647') == '200 OK JOIN_ROOM 2147483647 Last'
-    print('PASS: large room lists, IDs above 999999, item reload and INTEGER overflow protection')
+        assert peer.run('JOIN_ROOM 1000001') == '200 OK JOIN_ROOM 1000001 NextRoom'
+        assert peer.run('LIST_ITEMS') == '200 OK LIST_ITEMS 1 ACTIVE=1000251'
+        assert peer.expect('202 ITEM_DATA LIST_ITEMS 1000251 ACTIVE ')
+        assert peer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
+        assert peer.run('CREATE_ROOM AfterRestart') == '200 OK CREATE_ROOM 1000002 AfterRestart'
+    print('PASS: large room/item lists, IDs beyond 999999 and restart persistence')
 
 
 def suite(db_conn):

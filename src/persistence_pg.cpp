@@ -107,16 +107,16 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, Table 
       if (!state.users.emplace(key, std::move(u)).second) return false;
     } else if (table == Table::Rooms) {
       int64_t id=0;
-      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,data::MAX_ROOM_ID) ||
+      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,std::numeric_limits<int>::max()) ||
           !network::valid_text(get(1),64) || !state.users.count(get(2))) return false;
       data::Room room; room.id=static_cast<int>(id); room.name=get(1); room.owner=get(2);
       if (!state.rooms.emplace(room.id,std::move(room)).second) return false;
-      state.next_room_id=std::max(state.next_room_id,id+1);
+      state.next_room_id=std::max(state.next_room_id,static_cast<int>(id)+1);
     } else {
       // Items may be loaded from multiple historical auctions after a restart.
       int64_t id=0,rid=0,start=0,buy=0,highest=0,final=0,notices=0,deadline=0;
-      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,data::MAX_ITEM_ID) ||
-          !parse_int(PQgetvalue(r.get(),row,1),rid,1,data::MAX_ROOM_ID) ||
+      if (!parse_int(PQgetvalue(r.get(),row,0),id,1,std::numeric_limits<int>::max()) ||
+          !parse_int(PQgetvalue(r.get(),row,1),rid,1,std::numeric_limits<int>::max()) ||
           !parse_int(PQgetvalue(r.get(),row,5),start,1,network::MAX_PRICE) ||
           !parse_int(PQgetvalue(r.get(),row,6),buy,1,network::MAX_PRICE) ||
           !parse_int(PQgetvalue(r.get(),row,7),highest,1,network::MAX_PRICE) ||

@@ -2,7 +2,6 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
-#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -10,9 +9,7 @@
 #include <vector>
 
 namespace data {
-// Room IDs use the full positive range of PostgreSQL INTEGER.
-inline constexpr int MAX_ROOM_ID = std::numeric_limits<int32_t>::max();
-inline constexpr int MAX_ITEM_ID = 999999;
+// Room/item IDs use 32-bit int. Assume the ID space is never exhausted.
 
 struct User {
   std::string username;
@@ -49,14 +46,14 @@ struct Reply {
 struct Client {
   std::string username, input_line;
   std::deque<Reply> output;
-  size_t output_offset = 0, queued_bytes = 0;
+  size_t output_offset = 0;
   bool closing = false, drop = false;
 };
 struct State {
   std::unordered_map<std::string, User> users;
   Rooms rooms;
   std::unordered_map<int, Client> clients;
-  int64_t next_room_id = 1; // Can hold MAX_ROOM_ID + 1 after the last allocation.
+  int next_room_id = 1;
   int next_item_id = 1;
 };
 }

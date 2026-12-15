@@ -1,3 +1,5 @@
+> Các kết quả dưới đây là kết quả lịch sử của bản 13/12. Bản bỏ hạn mức bổ sung kiểm thử danh sách hơn 64 KiB và ID phòng/vật phẩm vượt 999.999 trong `tests/run_postgres_tests.py`; chưa xác nhận chạy thực tế.
+
 # Kết quả kiểm thử Auction TCP
 
 Client và server đã biên dịch với AppleClang 21, C++17, OpenSSL 3.6.3 và PostgreSQL 16.14. Bộ kiểm thử PostgreSQL đạt trên cả bản Debug và bản Debug bật AddressSanitizer cùng UndefinedBehaviorSanitizer.

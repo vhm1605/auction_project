@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <arpa/inet.h>
@@ -23,7 +24,8 @@ using Clock = std::chrono::steady_clock;
 namespace {
 using protocol::Code;
 using std::to_string;
-constexpr size_t MAX_QUEUE = 64 * 1024;
+// Per-turn scheduling budget, not a queue capacity limit.
+constexpr size_t WRITE_BUDGET = 64 * 1024;
 
 std::string status_name(data::Status s) {
   switch (s) {
@@ -43,12 +45,11 @@ class AuctionServer {
 
   void set_line(data::Client& client, data::Reply& reply, Code code, protocol::Fields fields) {
     reply.line = protocol::format(code, fields);
-    if (reply.line.size() > network::MAX_LINE || reply.line.size() + 2 > MAX_QUEUE - client.queued_bytes) {
-      client.drop = true; // slow client or invalid outgoing line
+    if (reply.line.size() > network::MAX_LINE) {
+      client.drop = true; // invalid outgoing protocol line
       return;
     }
     reply.line += protocol::CRLF;
-    client.queued_bytes += reply.line.size();
   }
 
   data::Reply* queue(int fd, Code code, protocol::Fields fields = {}) {
@@ -266,8 +267,7 @@ class AuctionServer {
       return error(fd, Code::INVALID_STATE, "Already in a room");
     if (action == "CREATE_ROOM") {
       if (!network::valid_text(v[1], 64)) return error(fd, Code::INVALID_DATA, "Invalid room name");
-      if (state_.next_room_id > data::MAX_ROOM_ID) return error(fd, Code::LIMIT_REACHED, "Room ID limit reached");
-      const int id = static_cast<int>(state_.next_room_id);
+      const int id = state_.next_room_id;
       data::Room room{id, v[1], username, {username}, {}}; // Creator joins immediately.
       if (!db_.create_room(room)) return storage_error(fd);
       ++state_.next_room_id;
@@ -288,7 +288,7 @@ class AuctionServer {
     }
     if (action == "JOIN_ROOM") {
       int64_t rid;
-      if (!network::parse_positive(v[1], rid, data::MAX_ROOM_ID))
+      if (!network::parse_positive(v[1], rid, std::numeric_limits<int>::max()))
         return error(fd, Code::INVALID_DATA, "Invalid room ID");
       auto r = state_.rooms.find(static_cast<int>(rid));
       if (r == state_.rooms.end()) return error(fd, Code::NOT_FOUND, "Room not found");
@@ -319,7 +319,6 @@ class AuctionServer {
       if (!network::parse_positive(v[3], start) || !network::parse_positive(v[4], buy) ||
           start > network::MAX_PRICE - network::MIN_INCREMENT ||
           buy < start + network::MIN_INCREMENT) return error(fd, Code::INVALID_DATA, "Invalid price");
-      if (state_.next_item_id > data::MAX_ITEM_ID) return error(fd, Code::LIMIT_REACHED, "Item ID limit reached");
       const int id = state_.next_item_id;
       data::Item item;
       item.id = id;
@@ -352,7 +351,7 @@ class AuctionServer {
     if (action == "WITHDRAW_ITEM" && room.owner != username)
       return error(fd, Code::FORBIDDEN, "Only the room owner can withdraw items");
     int64_t id;
-    if (!network::parse_positive(v[1], id, data::MAX_ITEM_ID))
+    if (!network::parse_positive(v[1], id, std::numeric_limits<int>::max()))
       return error(fd, Code::INVALID_DATA, "Invalid item ID");
     if (action == "WITHDRAW_ITEM") {
       auto* item = find_item(room, id);
@@ -425,7 +424,7 @@ class AuctionServer {
 
   void send_to(int fd, data::Client& c) {
     size_t sent = 0;
-    while (!c.output.empty() && sent < MAX_QUEUE && !c.drop) {
+    while (!c.output.empty() && sent < WRITE_BUDGET && !c.drop) {
       auto& reply = c.output.front();
       const auto& msg = reply.line;
       const auto n = send(fd, msg.data() + c.output_offset, msg.size() - c.output_offset, MSG_NOSIGNAL);
@@ -435,7 +434,6 @@ class AuctionServer {
       const auto written = static_cast<size_t>(n);
       sent += written;
       c.output_offset += written;
-      c.queued_bytes -= written;
       if (c.output_offset < msg.size()) continue;
 
       c.output_offset = 0;
@@ -456,7 +454,7 @@ public:
 
   int run(int port, const std::string& connection) {
     struct stat dir_stat{};
-    if (directory_.empty() || directory_.size() > 1024 ||
+    if (directory_.empty() ||
         (mkdir(directory_.c_str(), 0700) < 0 && errno != EEXIST) ||
         lstat(directory_.c_str(), &dir_stat) != 0 || !S_ISDIR(dir_stat.st_mode) ||
         dir_stat.st_uid != geteuid() || (dir_stat.st_mode & 0077) != 0) {
@@ -477,7 +475,7 @@ public:
     addr.sin_port = htons(static_cast<uint16_t>(port));
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     if (bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
-        listen(listen_fd, 32) < 0 || !network::set_nonblocking(listen_fd)) {
+        listen(listen_fd, SOMAXCONN) < 0 || !network::set_nonblocking(listen_fd)) {
       perror("bind/listen/nonblocking"); close(listen_fd); return 1;
     }
     if (listen_fd >= FD_SETSIZE) {

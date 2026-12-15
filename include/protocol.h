@@ -28,7 +28,6 @@ enum class Code : int {
   NOT_FOUND = 404,
   INVALID_STATE = 409,
   INVALID_DATA = 422,
-  LIMIT_REACHED = 429,
   STORAGE_FAILED = 501,
 };
 
@@ -66,7 +65,6 @@ inline const char* message_name(Code code) {
     case Code::NOT_FOUND: return "NOT_FOUND";
     case Code::INVALID_STATE: return "INVALID_STATE";
     case Code::INVALID_DATA: return "INVALID_DATA";
-    case Code::LIMIT_REACHED: return "LIMIT_REACHED";
     case Code::STORAGE_FAILED: return "STORAGE_FAILED";
   }
   return "UNKNOWN_STATUS";

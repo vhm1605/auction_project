@@ -1,6 +1,6 @@
 # Giao thức ứng dụng đấu giá qua TCP
 
-Giao thức gồm 14 lệnh và 19 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`).
+Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`).
 
 - Client gửi yêu cầu theo dạng `COMMAND [fields...]`.
 - Server gửi phản hồi và sự kiện theo dạng `CODE MESSAGE [fields...]`. Mỗi mã số `CODE` tương ứng với một tên thông báo `MESSAGE` cố định.
@@ -53,13 +53,13 @@ Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả v
 
 <a id="room-ids-and-database-upgrades"></a>
 
-### ID phòng và nâng cấp cơ sở dữ liệu
+### ID phòng, vật phẩm và nâng cấp cơ sở dữ liệu
 
-ID phòng nhận mọi giá trị nguyên dương của kiểu `INTEGER` trong PostgreSQL, từ 1 đến 2.147.483.647. ID vật phẩm nằm trong khoảng từ 1 đến 999.999.
+ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Giữ giới hạn FD của `select()` và quy tắc định dạng thông điệp.
 
 Với `LIST_ROOMS`, server gửi lần lượt từng phòng theo thứ tự ID tăng dần. Nếu một phòng được tạo sau khi server đã ghi nhận số lượng phòng, phòng đó sẽ xuất hiện trong lần liệt kê tiếp theo.
 
-Với cơ sở dữ liệu mới, dùng trực tiếp `database/schema.sql`. Nếu cơ sở dữ liệu cũ còn giới hạn ID phòng ở sáu chữ số, hãy chạy lệnh sau một lần trước khi khởi động phiên bản server mới.
+Với cơ sở dữ liệu mới, dùng trực tiếp `database/schema.sql`. Nếu cơ sở dữ liệu cũ còn ràng buộc ID sáu chữ số, hãy dừng server, sao lưu và chạy lệnh sau một lần trước khi khởi động phiên bản server mới.
 
 ```sh
 psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/migrate_room_ids.sql
@@ -119,6 +119,4 @@ Server trả lỗi theo dạng `CODE MESSAGE "DESCRIPTION"`. Cột `DESCRIPTION`
 | 422 | INVALID_DATA | Invalid account format | Tên đăng nhập hoặc mật khẩu không đúng định dạng. |
 | 422 | INVALID_DATA | Invalid item name or description | Tên hoặc mô tả vật phẩm không hợp lệ. |
 | 422 | INVALID_DATA | Invalid room name | Tên phòng không hợp lệ. |
-| 429 | LIMIT_REACHED | Room ID limit reached | Đã hết ID phòng có thể cấp. |
-| 429 | LIMIT_REACHED | Item ID limit reached | Đã hết ID vật phẩm có thể cấp. |
 | 501 | STORAGE_FAILED | Storage operation failed | Thao tác lưu trữ dữ liệu thất bại. |

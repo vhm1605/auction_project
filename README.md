@@ -1,4 +1,10 @@
-# Auction TCP — So sánh bản local với commit ngày 08/12/2026
+# Auction TCP — Bỏ hạn mức tài nguyên
+
+Phiên bản hiện tại giữ `select()` và kiểm tra `FD_SETSIZE`, bỏ trần ID phòng/vật phẩm do ứng dụng đặt, giữ ID 32-bit trong C++ và PostgreSQL, bỏ giới hạn dung lượng hàng đợi gửi và phản hồi 429. Không đặt hạn mức số tài khoản, phòng, vật phẩm hay thành viên. Giả định không cạn RAM, dung lượng lưu trữ hoặc miền ID. Backlog TCP dùng `SOMAXCONN`; ngân sách I/O từng vòng chỉ phục vụ công bằng xử lý, không từ chối dữ liệu. Các quy tắc nghiệp vụ và định dạng thông điệp giữ nguyên.
+
+**Nâng cấp:** Dừng server, sao lưu database cũ, chạy [script bỏ trần ID sáu chữ số](database/migrate_room_ids.sql), biên dịch lại server và client. Với database mới dùng `database/schema.sql`. Các kết quả đối chiếu bên dưới thuộc phiên bản ngày 13/12, không phải kết quả chạy thử phiên bản hiện tại.
+
+## Lịch sử: So sánh bản local với commit ngày 08/12/2026
 
 So sánh bản local ngày **13/12/2026** với commit [`7d4be29` trên GitHub](https://github.com/vhm1605/auction_project/commit/7d4be292606504e383018aeefad5c03c154ecd06) của nhánh `main`.
 
@@ -66,7 +72,7 @@ Chọn một trong hai trường hợp dưới đây. Biến môi trường `DB_
 psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/schema.sql
 ```
 
-**Cơ sở dữ liệu từ bản 08/12** còn giới hạn ID phòng ở 999.999. Chạy [script nâng cấp](database/migrate_room_ids.sql) một lần trước khi khởi động server mới.
+**Cơ sở dữ liệu từ các bản trước** còn ràng buộc ID sáu chữ số cho phòng hoặc vật phẩm. Dừng server, sao lưu và chạy [script nâng cấp](database/migrate_room_ids.sql) một lần trước khi khởi động server mới.
 
 ```sh
 psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/migrate_room_ids.sql
