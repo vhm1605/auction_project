@@ -490,11 +490,20 @@ public:
           c.drop = true;
           continue;
         }
-        if (!c.closing && !c.drop && (socket.revents & (POLLIN | POLLHUP)))
+        bool readable = socket.revents & POLLIN;
+        bool writable = socket.revents & POLLOUT;
+        bool hangup   = socket.revents & POLLHUP;
+
+        // Receive data.
+        if (!c.closing && !c.drop && (readable || hangup))
           receive_from(socket.fd, c);
-        if (!c.drop && (socket.revents & POLLOUT))
+
+        // Send data.
+        if (!c.drop && writable)
           send_to(socket.fd, c);
-        if ((socket.revents & POLLHUP) && c.closing && !(socket.revents & POLLOUT))
+
+        // Handle hang-up while closing.
+        if (hangup && c.closing && !writable)
           c.drop = true;
       }
       for (auto it = state_.clients.begin(); it != state_.clients.end();) {
