@@ -59,7 +59,7 @@ TCP bytes -> recv(fd, buf, 4096) -> append characters to input_line
                    send(fd, partial bytes, MSG_NOSIGNAL)
 ```
 
-Dòng thông điệp không có giới hạn độ dài riêng; `std::string` tích lũy dữ liệu qua nhiều lần `recv()` cho tới CRLF. Hàng đợi gửi của mỗi client tự mở rộng theo dữ liệu, không đặt hạn mức dung lượng. Với `LIST_ROOMS`, server ghi nhận số phòng khi nhận lệnh và gửi dần từng dòng theo ID tăng dần. Phòng tạo sau thời điểm đó sẽ xuất hiện trong lần liệt kê tiếp theo.
+Dòng thông điệp không có giới hạn độ dài riêng; `std::string` tích lũy dữ liệu qua nhiều lần `recv()` cho tới CRLF. Hàng đợi gửi của mỗi client tự mở rộng theo dữ liệu, không đặt hạn mức dung lượng. Với `LIST_ROOMS`, server đưa số phòng và từng dòng dữ liệu phòng vào cùng hàng đợi gửi theo ID tăng dần. Phòng tạo sau thời điểm xử lý lệnh sẽ xuất hiện trong lần liệt kê tiếp theo.
 
 Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài khoản. ID phòng và vật phẩm vẫn dùng `int` 32-bit / PostgreSQL `INTEGER`; giả định không cạn miền ID. Giữ giới hạn FD của `select()`. Mỗi người chỉ được ở một phòng tại một thời điểm.
 
@@ -100,13 +100,13 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 
 | Nội dung | Cách phòng tránh trong code |
 |---|---|
-| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được, trừ `\|`. |
+| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được. |
 | **Buffer overflow** | `std::string` tự mở rộng để ghép dòng; kiểm tra cú pháp và định dạng trường; không `strcpy`, không `gets`. Giả định bộ nhớ không cạn. |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra trước khi +10000 |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, giới hạn `fd < FD_SETSIZE`, không giữ iterator bị invalidation khi đóng client |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | Mỗi socket sẵn sàng đọc được gọi `recv()` một lần mỗi vòng `select()`; lượng ghi và nhận kết nối mỗi vòng cũng được giới hạn để timer không bị bỏ đói. Đây không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
+| **Resource exhaustion** | Mỗi vòng `select()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | bảng `activity_logs` trong PostgreSQL và file `activity.log` 0600; không ghi mật khẩu |
 

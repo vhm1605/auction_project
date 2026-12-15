@@ -22,11 +22,11 @@ bool send_all(int fd, const void* data, size_t length) {
   return true;
 }
 
-// Accept printable ASCII text, excluding the reserved vertical bar.
+// Accept printable ASCII text.
 bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
   if (s.empty() || s.size() > limit) return false;
   for (unsigned char c : s) {
-    if (c < 0x20 || c > 0x7e || c == '|' || (!allow_spaces && c == ' ')) return false;
+    if (c < 0x20 || c > 0x7e || (!allow_spaces && c == ' ')) return false;
   }
   return true;
 }
@@ -44,7 +44,7 @@ bool valid_password(const std::string& s) {
 }
 
 bool parse_positive(const std::string& s, int64_t& out, int64_t max_value) {
-  if (s.empty() || s.size() > 19 || max_value < 1) return false;
+  if (s.empty() || max_value < 1) return false;
   int64_t result = 0;
   for (char c : s) {
     if (c < '0' || c > '9') return false;

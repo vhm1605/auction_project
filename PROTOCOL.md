@@ -9,7 +9,6 @@ Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi th
 
 - Dùng đúng một dấu cách ASCII giữa hai trường. Không đặt dấu cách ở đầu hoặc cuối dòng và không dùng nhiều dấu cách liên tiếp để phân tách các trường.
 - Nếu một trường chứa dấu cách, dấu nháy kép hoặc dấu gạch chéo ngược, hãy đặt toàn bộ trường trong cặp dấu nháy kép. Bên trong cặp dấu nháy, viết `\"` để biểu diễn một dấu nháy kép và `\\` để biểu diễn một dấu gạch chéo ngược.
-- Ký tự `|` bị cấm ở mọi vị trí trong thông điệp, kể cả bên trong cặp dấu nháy.
 
 Khi người dùng nhập dữ liệu qua menu, client tự thêm dấu nháy cho từng trường khi cần. Ở phía server, hàm `protocol::format` mã hóa từng trường rồi ghép chúng bằng dấu cách.
 
@@ -55,7 +54,7 @@ Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả v
 
 ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Giữ giới hạn FD của `select()` và quy tắc định dạng thông điệp.
 
-Với `LIST_ROOMS`, server gửi lần lượt từng phòng theo thứ tự ID tăng dần. Nếu một phòng được tạo sau khi server đã ghi nhận số lượng phòng, phòng đó sẽ xuất hiện trong lần liệt kê tiếp theo.
+Với `LIST_ROOMS`, server đưa các phòng hiện có vào hàng đợi gửi theo thứ tự ID tăng dần tại thời điểm xử lý lệnh. Phòng được tạo sau đó xuất hiện trong lần liệt kê tiếp theo.
 
 ## Định dạng sự kiện và dữ liệu
 

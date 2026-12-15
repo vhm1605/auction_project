@@ -72,7 +72,7 @@ public:
         collecting = false; command.clear(); print_menu(); return false;
       }
       const std::string encoded = protocol::encode_field(line);
-      if (line.empty() || line.find('|') != std::string::npos ||
+      if (line.empty() ||
           line.find('\r') != std::string::npos || line.find('\0') != std::string::npos) {
         std::cout << "Invalid input. Retry or enter /cancel.\n"; prompt(); return false;
       }
@@ -167,11 +167,11 @@ int main(int argc, char* argv[]) {
             if (!keyboard.empty() && keyboard.back() == '\r') keyboard.pop_back();
             std::string command;
             if (menu.accept(keyboard, command)) {
-              if (!network::send_all(fd, command.data(), command.size()) ||
-                  !network::send_all(fd, protocol::CRLF, 2)) {
+              command += protocol::CRLF;
+              if (!network::send_all(fd, command.data(), command.size())) {
                 std::cerr << "Send failed\n"; close(fd); return 1;
               }
-              if (command == "EXIT") { input_open = false; break; }
+              if (command == "EXIT\r\n") { input_open = false; break; }
               print_menu();
             }
             keyboard.clear();

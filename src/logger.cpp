@@ -21,7 +21,7 @@ void log_activity(const std::string& directory, const std::string& action,
   if (!localtime_r(&t, &tm)) return;
   char date[32];
   if (std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", &tm) == 0) return;
-  std::string line = std::string(date) + " | " + action + " | " + username + " | " + detail + "\n";
+  std::string line = std::string(date) + "\t" + action + "\t" + username + "\t" + detail + "\n";
   // No passwords should ever be passed to this function.
   int fd = open((directory + "/activity.log").c_str(),
                 O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);

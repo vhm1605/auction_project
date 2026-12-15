@@ -24,8 +24,6 @@ using Clock = std::chrono::steady_clock;
 namespace {
 using protocol::Code;
 using std::to_string;
-// Per-turn scheduling budget, not a queue capacity limit.
-constexpr size_t WRITE_BUDGET = 64 * 1024;
 
 std::string status_name(data::Status s) {
   switch (s) {
@@ -43,18 +41,10 @@ class AuctionServer {
   std::string directory_;
   const int bid_timeout_, notice_gap_;
 
-  void set_line(data::Reply& reply, Code code, protocol::Fields fields) {
-    reply.line = protocol::format(code, fields);
-    reply.line += protocol::CRLF;
-  }
-
-  data::Reply* queue(int fd, Code code, protocol::Fields fields = {}) {
+  void queue(int fd, Code code, protocol::Fields fields = {}) {
     auto it = state_.clients.find(fd);
-    if (it == state_.clients.end() || it->second.drop) return nullptr;
-    data::Client& client = it->second;
-    auto& reply = client.output.emplace_back();
-    set_line(reply, code, fields);
-    return &reply;
+    if (it == state_.clients.end() || it->second.drop) return;
+    it->second.output.push_back(protocol::format(code, fields) + protocol::CRLF);
   }
 
   void error(int fd, Code code, const std::string& message) {
@@ -274,12 +264,10 @@ class AuctionServer {
       return;
     }
     if (action == "LIST_ROOMS") {
-      // Freeze the count now. send_to streams only these rooms, one row at a time.
-      auto* reply = queue(fd, Code::OK, {"LIST_ROOMS", to_string(state_.rooms.size())});
-      if (reply) {
-        reply->next_room = state_.rooms.cbegin();
-        reply->rooms_left = state_.rooms.size();
-      }
+      queue(fd, Code::OK, {"LIST_ROOMS", to_string(state_.rooms.size())});
+      for (const auto& [id, room] : state_.rooms)
+        queue(fd, Code::ROOM_DATA,
+              {"LIST_ROOMS", to_string(id), room.name, room.owner, to_string(room.members.size())});
       return;
     }
     if (action == "JOIN_ROOM") {
@@ -342,8 +330,6 @@ class AuctionServer {
                item.highest_bidder.empty() ? "NONE" : item.highest_bidder, item.buyer.empty() ? "NONE" : item.buyer});
       return;
     }
-    if (action != "WITHDRAW_ITEM" && action != "BID" && action != "BUY_NOW")
-      return error(fd, Code::INVALID_REQUEST, "Invalid command or argument count");
     if (action == "WITHDRAW_ITEM" && room.owner != username)
       return error(fd, Code::FORBIDDEN, "Only the room owner can withdraw items");
     int64_t id;
@@ -393,8 +379,7 @@ class AuctionServer {
     auto& line = c.input_line;
     // Read once per ready socket per select() iteration.
     ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
-    if (n < 0 && errno == EINTR) return;
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+    if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
     if (n <= 0) { c.drop = true; return; }
     for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
       const auto ch = static_cast<unsigned char>(bytes[i]);
@@ -417,28 +402,15 @@ class AuctionServer {
   }
 
   void send_to(int fd, data::Client& c) {
-    size_t sent = 0;
-    while (!c.output.empty() && sent < WRITE_BUDGET && !c.drop) {
-      auto& reply = c.output.front();
-      const auto& msg = reply.line;
-      const auto n = send(fd, msg.data() + c.output_offset, msg.size() - c.output_offset, MSG_NOSIGNAL);
-      if (n < 0 && errno == EINTR) continue;
-      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
-      if (n <= 0) { c.drop = true; return; }
-      const auto written = static_cast<size_t>(n);
-      sent += written;
-      c.output_offset += written;
-      if (c.output_offset < msg.size()) continue;
-
+    if (c.output.empty()) return;
+    const auto& msg = c.output.front();
+    const auto n = send(fd, msg.data() + c.output_offset, msg.size() - c.output_offset, MSG_NOSIGNAL);
+    if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
+    if (n <= 0) { c.drop = true; return; }
+    c.output_offset += static_cast<size_t>(n);
+    if (c.output_offset == msg.size()) {
+      c.output.pop_front();
       c.output_offset = 0;
-      if (!reply.rooms_left) {
-        c.output.pop_front();
-      } else {
-        const auto& [id, room] = *reply.next_room++;
-        --reply.rooms_left;
-        set_line(reply, Code::ROOM_DATA,
-                 {"LIST_ROOMS", to_string(id), room.name, room.owner, to_string(room.members.size())});
-      }
     }
   }
 
@@ -495,16 +467,12 @@ public:
       int ready = select(max_fd + 1, &readfds, &writefds, nullptr, &timeout);
       if (ready < 0 && errno != EINTR) { perror("select"); break; }
       if (ready > 0 && FD_ISSET(listen_fd, &readfds)) {
-        for (int accept_batch = 0; accept_batch < 32; ++accept_batch) {
-          int fd = accept(listen_fd, nullptr, nullptr);
-          if (fd < 0) {
-            if (errno == EINTR) continue;
-            if (errno != EAGAIN && errno != EWOULDBLOCK) perror("accept");
-            break;
-          }
-          if (fd >= FD_SETSIZE || !network::set_nonblocking(fd)) {
-            close(fd); continue;
-          }
+        int fd = accept(listen_fd, nullptr, nullptr);
+        if (fd < 0) {
+          if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) perror("accept");
+        } else if (fd >= FD_SETSIZE || !network::set_nonblocking(fd)) {
+          close(fd);
+        } else {
           state_.clients.try_emplace(fd);
           queue(fd, Code::CONNECTED, {"Send HELP for commands"});
         }

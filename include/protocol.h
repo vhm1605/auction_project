@@ -84,7 +84,6 @@ inline std::string encode_field(const std::string& field) {
 /** @brief Parse space-separated tokens with optional quoted fields. */
 inline bool parse(const std::string& line, std::vector<std::string>& fields) {
   fields.clear();
-  if (line.find('|') != std::string::npos) return false; // Reject legacy syntax, even inside quotes.
   std::size_t i = 0;
   while (i < line.size()) {
     if (line[i] == ' ') return false;

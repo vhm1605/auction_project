@@ -36,16 +36,10 @@ struct Room {
   std::vector<Item> items; // FIFO by creation order
   int active_id = 0;
 };
-// New rooms are appended in ID order. Map iterators stay valid across insertions.
 using Rooms = std::map<int, Room>;
-struct Reply {
-  std::string line;
-  Rooms::const_iterator next_room{};
-  size_t rooms_left = 0;
-};
 struct Client {
   std::string username, input_line;
-  std::deque<Reply> output;
+  std::deque<std::string> output;
   size_t output_offset = 0;
   bool closing = false, drop = false;
 };

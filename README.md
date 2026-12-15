@@ -5,7 +5,7 @@
 ## 1. Kiến trúc và công nghệ
 
 - C++17, CMake.
-- TCP/IPv4, socket nonblocking, I/O Multiplexing bằng `select()`. Server xử lý các kết nối trong một vòng lặp sự kiện.
+- TCP/IPv4, socket nonblocking, I/O Multiplexing bằng `select()`. Server xử lý các kết nối trong một vòng lặp sự kiện; mỗi lượt gọi `accept()` tối đa một lần và `recv()`/`send()` tối đa một lần trên mỗi socket sẵn sàng.
 - Giao thức ứng dụng dạng văn bản, mỗi thông điệp kết thúc bằng CRLF.
 - PostgreSQL (libpq) để lưu trạng thái; OpenSSL (PBKDF2-HMAC-SHA256) để băm mật khẩu.
 - Client terminal với menu đánh số, nhận thông báo từ server trong khi người dùng nhập lệnh.
