@@ -110,7 +110,9 @@ int main(int argc, char* argv[]) {
   }
   // Avoid indefinite write block for a slow or nonresponsive server.
   timeval send_timeout{3, 0};
-  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
+  if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout)) < 0) {
+    perror("setsockopt SO_SNDTIMEO"); close(fd); return 1;
+  }
   std::cout << "Connected to " << host << ':' << port_num << "\n";
   std::cout << "Press Enter on an empty field to cancel current input.\n";
   MenuInput menu;

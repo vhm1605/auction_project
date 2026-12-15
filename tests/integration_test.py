@@ -274,6 +274,16 @@ def main():
             assert intruder.expect('400 INVALID_REQUEST "Invalid message"')
             assert intruder.socket.recv(1) == b''
             intruder.close()
+            # A peer can stop sending without EXIT and still receive all queued replies.
+            half_closed = Peer(port)
+            try:
+                half_closed.send_raw(b'HELP\r\n' * 3)
+                half_closed.socket.shutdown(socket.SHUT_WR)
+                for _ in range(3):
+                    assert half_closed.get().startswith('200 OK HELP ')
+                assert not half_closed.pending and half_closed.socket.recv(1) == b''
+            finally:
+                half_closed.close()
             # 1 online account cannot log in again concurrently
             intruder = Peer(port)
             assert intruder.run('LOGIN bob TestPass123',('4', '5')) == '401 AUTH_ERROR "Account already logged in elsewhere"'

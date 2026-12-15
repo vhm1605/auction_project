@@ -384,7 +384,9 @@ class AuctionServer {
     // Read once per ready socket per poll() iteration.
     ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
     if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
-    if (n <= 0) { c.drop = true; return; }
+    // EOF closes the peer's sending half; flush queued replies before closing.
+    if (n == 0) { c.closing = true; return; }
+    if (n < 0) { c.drop = true; return; }
     for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
       const auto ch = static_cast<unsigned char>(bytes[i]);
       const bool after_cr = !line.empty() && line.back() == '\r';
@@ -438,7 +440,9 @@ public:
     int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd < 0) { perror("socket"); return 1; }
     int opt = 1;
-    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
+      perror("setsockopt SO_REUSEADDR"); close(listen_fd); return 1;
+    }
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
