@@ -13,11 +13,7 @@
 | Lec07 - Advanced I/O | nonblocking I/O, `fcntl`, `EAGAIN` | socket nonblocking; không bị kẹt khi một client không nhận dữ liệu |
 | Lec08 - Broadcasting & Multicasting | phân biệt broadcast UDP so với TCP | **không dùng UDP `SO_BROADCAST` cho phiên đấu TCP**; thay bằng application-level fan-out đến thành viên trong phòng |
 
-Điểm lấy từ **repo tham khảo** (`server-cpp/`): C++17, tổ chức `include/src/tools`, định nghĩa `data::User`, `network::send_all`, tách `server_state`, `persistence`, `logger`, **PostgreSQL qua libpq / persistence_pg.cpp**, server TCP và `CMakeLists.txt`.
-
-Điểm **thay đổi để sát môn học**: dùng `select()` từ Lec06 thay cho `std::thread`/client trong repo; dùng dòng văn bản thay cho header 32 byte nhị phân; client terminal thay cho Android. Không cần Kubernetes/Android để demo; PostgreSQL là bắt buộc để lưu trạng thái bền vững. Không lặp lại một số rủi ro trong code tham khảo, chẳng hạn tin vào `userId` tự khai báo từ gói dữ liệu.
-
-**Ngoại lệ ngoài slide**: OpenSSL PBKDF2 và `RAND_bytes` để lưu mật khẩu an toàn hơn. Không dùng thiết kế XOR giả AES trong phần crypto demo của repo.
+Server sử dụng I/O Multiplexing bằng `select()` và socket nonblocking. Client chạy trên terminal. PostgreSQL lưu dữ liệu bền vững; OpenSSL PBKDF2 và `RAND_bytes` bảo vệ mật khẩu lưu trữ.
 
 ## 2. Mô hình hệ thống
 
@@ -157,7 +153,7 @@ Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận th�
 
 ## 8. Lưu trữ PostgreSQL
 
-- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`. Với database cũ còn ràng buộc ID sáu chữ số, chạy [migrate_room_ids.sql](database/migrate_room_ids.sql) một lần theo [hướng dẫn nâng cấp](PROTOCOL.md#room-ids-and-database-upgrades).
+- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`.
 - Một tiến trình server quản lý trạng thái trong RAM. `src/persistence_pg.cpp` dùng `PQexecParams` để truyền tham số. Server chỉ cập nhật RAM khi thao tác ghi tương ứng thành công.
 - Mỗi lần tố giá, server cập nhật vật phẩm và ghi lịch sử giá trong cùng một giao dịch. Khi bán, server ghi kết quả và kích hoạt món kế tiếp theo FIFO trong một giao dịch khác. Sau khi PostgreSQL xác nhận, server mới thông báo cho phòng.
 - `load_state()` nạp lại tài khoản, phòng và vật phẩm. ID kế tiếp bằng ID lớn nhất cộng một. Server dùng mốc thời gian lưu trong `next_notice_ms` để khôi phục lịch thông báo, sau đó đo thời gian bằng `steady_clock`.
@@ -165,4 +161,4 @@ Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận th�
 
 ## 9. Kiểm thử
 
-`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử danh sách lớn và ID phòng/vật phẩm vượt các trần cũ rồi dọn schema. Xem [cách chạy và kết quả](TEST_RESULTS.md).
+`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử danh sách lớn và ID phòng/vật phẩm lớn rồi dọn schema. Xem [hướng dẫn chạy kiểm thử](README.md#7-kiểm-thử).

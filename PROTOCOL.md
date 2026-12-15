@@ -51,19 +51,11 @@ Nếu người khác đã mua vật phẩm số 4 và phòng đã chuyển sang 
 
 Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả về `409 INVALID_STATE "No active item"`. Hãy dùng `LIST_ITEMS` để kiểm tra trước khi chọn vật phẩm khác.
 
-<a id="room-ids-and-database-upgrades"></a>
-
-### ID phòng, vật phẩm và nâng cấp cơ sở dữ liệu
+### ID phòng và vật phẩm
 
 ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Giữ giới hạn FD của `select()` và quy tắc định dạng thông điệp.
 
 Với `LIST_ROOMS`, server gửi lần lượt từng phòng theo thứ tự ID tăng dần. Nếu một phòng được tạo sau khi server đã ghi nhận số lượng phòng, phòng đó sẽ xuất hiện trong lần liệt kê tiếp theo.
-
-Với cơ sở dữ liệu mới, dùng trực tiếp `database/schema.sql`. Nếu cơ sở dữ liệu cũ còn ràng buộc ID sáu chữ số, hãy dừng server, sao lưu và chạy lệnh sau một lần trước khi khởi động phiên bản server mới.
-
-```sh
-psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/migrate_room_ids.sql
-```
 
 ## Định dạng sự kiện và dữ liệu
 

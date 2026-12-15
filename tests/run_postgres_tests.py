@@ -46,10 +46,10 @@ def room_session(env):
 
 
 def check_room_ids(db_conn, env):
-    # Seed sparse IDs to exercise the former six-digit limits.
+    # Seed sparse IDs to test large identifiers and ordered room lists.
     pg("INSERT INTO rooms(id,name,owner) SELECT n, 'Room ' || n, 'alice' "
        "FROM generate_series(4,2000) AS n", db_conn, env)
-    pg("INSERT INTO rooms(id,name,owner) VALUES (999999,'OldLast','alice')", db_conn, env)
+    pg("INSERT INTO rooms(id,name,owner) VALUES (999999,'LargeRoom','alice')", db_conn, env)
     with room_session(env) as peer:
         # The first result exceeds 64 KiB. The new room belongs only in the second list.
         peer.send_raw(b'LIST_ROOMS\r\nCREATE_ROOM Million\r\nLIST_ROOMS\r\n')
@@ -63,7 +63,7 @@ def check_room_ids(db_conn, env):
         assert peer.run('ADD_ITEM Watch New 50000 90000').startswith('200 OK ADD_ITEM ')
         assert peer.expect('110 ITEM_STARTED 1000000 ')
 
-    # Large list in an existing room: response must exceed the former queue cap.
+    # Test a large item list with a response exceeding 64 KiB.
     pg("INSERT INTO items(id,room_id,name,description,seller,start_price,buy_now_price,highest_price) "
        "SELECT n,1000000,'Bulk',repeat('x',240),'alice',50000,90000,50000 "
        "FROM generate_series(1000000,1000249) AS n", db_conn, env)
@@ -88,7 +88,7 @@ def check_room_ids(db_conn, env):
         assert peer.expect('202 ITEM_DATA LIST_ITEMS 1000251 ACTIVE ')
         assert peer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
         assert peer.run('CREATE_ROOM AfterRestart') == '200 OK CREATE_ROOM 1000002 AfterRestart'
-    print('PASS: large room/item lists, IDs beyond 999999 and restart persistence')
+    print('PASS: large room/item lists, large IDs and restart persistence')
 
 
 def suite(db_conn):
