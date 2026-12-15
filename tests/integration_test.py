@@ -292,9 +292,10 @@ def main():
             assert intruder.get() == '400 INVALID_REQUEST "Invalid message"'
             assert intruder.socket.recv(1) == b''
             intruder.close()
-            # A peer that closes its sending half without EXIT is dropped immediately.
+            # Pending replies are discarded when a peer half-closes without EXIT.
             half_closed = Peer(port)
             try:
+                half_closed.send_raw(b'HELP\r\n' * 3)
                 half_closed.socket.shutdown(socket.SHUT_WR)
                 assert half_closed.socket.recv(1) == b''
             finally:

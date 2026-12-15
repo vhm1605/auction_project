@@ -163,7 +163,7 @@ int main(int argc, char* argv[]) {
         input_open = false;
         const std::string exit_command = std::string("EXIT") + protocol::CRLF;
         if (!network::send_all(fd, exit_command.data(), exit_command.size())) {
-          std::cerr << "Send failed\\n"; close(fd); return 1;
+          std::cerr << "Send failed\n"; close(fd); return 1;
         }
       } else {
         for (ssize_t i = 0; i < n; ++i) {
