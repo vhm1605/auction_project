@@ -255,7 +255,7 @@ class AuctionServer {
     if (current && (action == "JOIN_ROOM" || action == "CREATE_ROOM"))
       return error(fd, Code::INVALID_STATE, "Already in a room");
     if (action == "CREATE_ROOM") {
-      if (!network::valid_text(v[1], 64)) return error(fd, Code::INVALID_DATA, "Invalid room name");
+      if (!network::valid_text(v[1], network::MAX_TEXT_LENGTH)) return error(fd, Code::INVALID_DATA, "Invalid room name");
       const int id = state_.next_room_id;
       data::Room room{id, v[1], username, {username}, {}}; // Creator joins immediately.
       if (!db_.create_room(room)) return storage_error(fd);
@@ -300,7 +300,8 @@ class AuctionServer {
     const auto& action = v[0];
     if (action == "ADD_ITEM") {
       if (room.owner != username) return error(fd, Code::FORBIDDEN, "Only the room owner can add items");
-      if (!network::valid_text(v[1], 80) || !network::valid_text(v[2], 240))
+      if (!network::valid_text(v[1], network::MAX_TEXT_LENGTH) ||
+          !network::valid_text(v[2], network::MAX_TEXT_LENGTH))
         return error(fd, Code::INVALID_DATA, "Invalid item name or description");
       int64_t start = 0, buy = 0;
       if (!network::parse_positive(v[3], start) || !network::parse_positive(v[4], buy) ||

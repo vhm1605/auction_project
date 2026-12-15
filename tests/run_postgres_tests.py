@@ -14,7 +14,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from integration_test import Peer, free_port, start
+from integration_test import Peer, free_port, start, extra_password
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,14 +30,14 @@ def pg(query, conn, env):
 
 
 @contextmanager
-def room_session(env):
+def room_session(env, username='alice', password='TestPass123'):
     with tempfile.TemporaryDirectory(prefix='auction-room-') as directory:
         port = free_port()
         server = start(port, directory, env)
         try:
             peer = Peer(port)
             try:
-                assert peer.run('LOGIN alice TestPass123') == '200 OK LOGIN alice'
+                assert peer.run(f'LOGIN {username} {password}') == f'200 OK LOGIN {username}'
                 yield peer
             finally:
                 peer.close()
@@ -92,6 +92,52 @@ def check_room_ids(db_conn, env):
     print('PASS: large room/item lists, large IDs and restart persistence')
 
 
+def check_text_lengths(env):
+    # Check both text boundaries and all long username foreign keys.
+    long_user = 'x' * 1000
+    room_name = 'r' * 1000
+    item_name = 'n' * 1000
+    description = 'd' * 1000
+    with room_session(env, long_user, extra_password(long_user)) as owner:
+        buyer = Peer(owner.socket.getpeername()[1])
+        try:
+            assert buyer.run('LOGIN a p') == '200 OK LOGIN a'
+            result = owner.run(f'CREATE_ROOM {room_name}')
+            room_id = int(result.split()[3])
+            assert result == f'200 OK CREATE_ROOM {room_id} {room_name}'
+            assert owner.run(f'ADD_ITEM {item_name} {description} 10000 50000').startswith('200 OK ADD_ITEM ')
+            assert owner.expect(f'110 ITEM_STARTED {room_id} ')
+            assert buyer.run(f'JOIN_ROOM {room_id}') == f'200 OK JOIN_ROOM {room_id} {room_name}'
+            result = buyer.run('LIST_ITEMS')
+            item_id = int(result.split('ACTIVE=')[1])
+            assert buyer.get() == f'202 ITEM_DATA LIST_ITEMS {item_id} ACTIVE {item_name} {description} 10000 50000 10000 - - 0'
+            assert buyer.run(f'BUY_NOW {item_id}') == f'200 OK BUY_NOW {item_id} 50000'
+            assert buyer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
+            assert owner.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
+
+            result = buyer.run('CREATE_ROOM R')
+            short_room = int(result.split()[3])
+            assert result == f'200 OK CREATE_ROOM {short_room} R'
+            result = buyer.run('ADD_ITEM N D 10000 50000')
+            short_item = int(result.split()[3])
+            assert owner.run(f'JOIN_ROOM {short_room}') == f'200 OK JOIN_ROOM {short_room} R'
+            assert owner.run(f'BID {short_item} 20000') == f'200 OK BID {short_item} 20000'
+            assert owner.run(f'BUY_NOW {short_item}') == f'200 OK BUY_NOW {short_item} 50000'
+        finally:
+            buyer.close()
+
+    # Reload all rows and verify that long names and identities survive restart.
+    with room_session(env, long_user, extra_password(long_user)) as peer:
+        assert peer.run(f'JOIN_ROOM {room_id}') == f'200 OK JOIN_ROOM {room_id} {room_name}'
+        assert peer.run('LIST_ITEMS') == '200 OK LIST_ITEMS 1 ACTIVE=0'
+        assert peer.get() == f'202 ITEM_DATA LIST_ITEMS {item_id} SOLD {item_name} {description} 10000 50000 10000 - a 50000'
+        assert peer.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
+        assert peer.run(f'JOIN_ROOM {short_room}') == f'200 OK JOIN_ROOM {short_room} R'
+        assert peer.run('LIST_ITEMS') == '200 OK LIST_ITEMS 1 ACTIVE=0'
+        assert peer.get() == f'202 ITEM_DATA LIST_ITEMS {short_item} SOLD N D 10000 50000 20000 {long_user} {long_user} 50000'
+    print('PASS: 1-1000 character text fields, long username foreign keys and restart persistence')
+
+
 def check_many_connections(env):
     # Both the test and server need enough descriptors for >1024 live sockets.
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -131,7 +177,7 @@ def suite(db_conn, many_connections=False):
         run([sys.executable, 'tests/integration_test.py'], env)
         # Verify database persistence independently of the server's responses.
         for sql, result in [
-            ("SELECT count(*) FROM users", '7'),
+            ("SELECT count(*) FROM users", '8'),
             ("SELECT count(*) FROM rooms", '3'),
             ("SELECT count(*) FROM bids", '4'),
             ("SELECT count(*) FROM items WHERE status='SOLD'", '4'),
@@ -144,6 +190,7 @@ def suite(db_conn, many_connections=False):
             assert out == result, f'Unexpected query result: {sql} => {out} (expected {result})'
         print('PASS: PostgreSQL tables contain correct users, rooms, bids and sales')
         check_room_ids(db_conn, env)
+        check_text_lengths(env)
         if many_connections:
             check_many_connections(env)
     finally:

@@ -32,11 +32,11 @@ bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
 }
 
 bool valid_username(const std::string& s) {
-  return s.size() >= 3 && valid_text(s, 24, false);
+  return valid_text(s, MAX_TEXT_LENGTH, false);
 }
 
 bool valid_password(const std::string& s) {
-  return s.size() >= 8 && valid_text(s, 72, false);
+  return valid_text(s, MAX_TEXT_LENGTH, false);
 }
 
 bool parse_positive(const std::string& s, int64_t& out, int64_t max_value) {

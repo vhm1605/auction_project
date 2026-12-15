@@ -1,8 +1,10 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
 namespace network {
+constexpr std::size_t MAX_TEXT_LENGTH = 1000;
 constexpr int64_t MAX_PRICE = 9000000000000000LL;
 constexpr int64_t MIN_INCREMENT = 10000;
 bool set_nonblocking(int fd);

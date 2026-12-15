@@ -27,11 +27,11 @@ ADD_ITEM "Laptop Pro" "Used 14\" screen" 100000 200000
 
 | Trường | Độ dài cho phép | Định dạng |
 |---|---:|---|
-| `username` | 3–24 ký tự | ASCII in được, không chứa dấu cách (0x21–0x7E) |
-| `password` | 8–72 ký tự | ASCII in được, không chứa dấu cách |
-| `room_name` | 1–64 ký tự | ASCII in được |
-| `name` (vật phẩm) | 1–80 ký tự | ASCII in được |
-| `description` | 1–240 ký tự | ASCII in được |
+| `username` | 1–1000 ký tự | ASCII in được, không chứa dấu cách (0x21–0x7E) |
+| `password` | 1–1000 ký tự | ASCII in được, không chứa dấu cách |
+| `room_name` | 1–1000 ký tự | ASCII in được |
+| `name` (vật phẩm) | 1–1000 ký tự | ASCII in được |
+| `description` | 1–1000 ký tự | ASCII in được |
 
 Server trả mã `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng hoặc thông tin vật phẩm không hợp lệ. Với thông tin đăng nhập sai, server trả `401 AUTH_ERROR "Invalid username or password"`. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
 

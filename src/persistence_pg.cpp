@@ -108,7 +108,7 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, Table 
     } else if (table == Table::Rooms) {
       int64_t id=0;
       if (!parse_int(PQgetvalue(r.get(),row,0),id,1,std::numeric_limits<int>::max()) ||
-          !network::valid_text(get(1),64) || !state.users.count(get(2))) return false;
+          !network::valid_text(get(1),network::MAX_TEXT_LENGTH) || !state.users.count(get(2))) return false;
       data::Room room; room.id=static_cast<int>(id); room.name=get(1); room.owner=get(2);
       if (!state.rooms.emplace(room.id,std::move(room)).second) return false;
       state.next_room_id=std::max(state.next_room_id,static_cast<int>(id)+1);
@@ -125,7 +125,8 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, Table 
           !parse_int(PQgetvalue(r.get(),row,13),deadline,0,std::numeric_limits<int64_t>::max())) return false;
       auto room_it=state.rooms.find(static_cast<int>(rid));
       if (room_it==state.rooms.end() ||
-          !network::valid_text(get(2),80) || !network::valid_text(get(3),240) ||
+          !network::valid_text(get(2),network::MAX_TEXT_LENGTH) ||
+           !network::valid_text(get(3),network::MAX_TEXT_LENGTH) ||
           !state.users.count(get(4)) || (!get(8).empty() && !state.users.count(get(8))) ||
           (!get(9).empty() && !state.users.count(get(9))) ||
           buy-start<=network::MIN_INCREMENT || highest<start || highest>=buy) return false;

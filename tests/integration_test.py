@@ -29,7 +29,10 @@ def wire_field(value):
 
 SPECIAL_USER = """carol'@|"\\"""
 SPECIAL_WIRE = wire_field(SPECIAL_USER)
-EXTRA_USERS = ('/cancel', '@.-', 'x' * 24)
+EXTRA_USERS = ('/cancel', '@.-', 'a', 'x' * 1000)
+
+def extra_password(name):
+    return 'p' if name == 'a' else 'p' * 1000 if len(name) == 1000 else 'TestPass123'
 
 class Peer:
     def __init__(self, port):
@@ -121,9 +124,9 @@ def main():
                         'LIST_ITEMS extra', 'WITHDRAW_ITEM', 'BID 1', 'BUY_NOW', 'HELP extra', 'EXIT extra'):
                 alice.send(cmd)
                 assert alice.get() == '400 INVALID_REQUEST "Invalid command or argument count"', cmd
-            for username in ('ab', 'a' * 25, '"a b"', 'Caf\u00e9', '""'):
+            for username in ('a' * 1001, '"a b"', 'Caf\u00e9', '""'):
                 assert alice.run(f'REGISTER {username} TestPass123') == '422 INVALID_DATA "Invalid account format"'
-            for password in ('1234567', 'a' * 73, '"abc defg"'):
+            for password in ('""', 'a' * 1001, '"abc defg"'):
                 assert alice.run(f'REGISTER alice {password}') == '422 INVALID_DATA "Invalid account format"'
             alice.send_raw(b'HELP\n')
             assert alice.expect('400 INVALID_REQUEST "Invalid line ending"') == '400 INVALID_REQUEST "Invalid line ending"'
@@ -141,14 +144,15 @@ def main():
             try:
                 for name in EXTRA_USERS:
                     encoded = wire_field(name)
-                    assert extra.run(f'REGISTER {encoded} TestPass123') == f'200 OK REGISTER {encoded}'
-                    assert extra.run(f'LOGIN {encoded} TestPass123') == f'200 OK LOGIN {encoded}'
+                    password = extra_password(name)
+                    assert extra.run(f'REGISTER {encoded} {password}') == f'200 OK REGISTER {encoded}'
+                    assert extra.run(f'LOGIN {encoded} {password}') == f'200 OK LOGIN {encoded}'
                     assert extra.run('LOGOUT') == '200 OK LOGOUT'
-                    assert extra.run(f'REGISTER {encoded} TestPass123') == '401 AUTH_ERROR "Account already exists"'
+                    assert extra.run(f'REGISTER {encoded} {password}') == '401 AUTH_ERROR "Account already exists"'
             finally:
                 extra.close()
             assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
-            for name in ('""', 'r' * 65):
+            for name in ('""', 'r' * 1001):
                 assert alice.run(f'CREATE_ROOM {name}') == '422 INVALID_DATA "Invalid room name"'
             for cmd in ('CREATE_ROOM  Room', 'CREATE_ROOM Room '):
                 assert alice.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
@@ -163,8 +167,8 @@ def main():
             assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 110000') == '422 INVALID_DATA "Invalid price"'
-            for name, description in (('""', 'New'), ('x' * 81, 'New'),
-                                      ('Item', '""'), ('Item', 'x' * 241)):
+            for name, description in (('""', 'New'), ('x' * 1001, 'New'),
+                                      ('Item', '""'), ('Item', 'x' * 1001)):
                 assert alice.run(f'ADD_ITEM {name} {description} 100000 200000') == '422 INVALID_DATA "Invalid item name or description"'
             item_fields = r'"Laptop Pro" "Used 14\" screen | case A\\B" 100000 200000'
             assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
@@ -321,6 +325,10 @@ def main():
             user=Peer(port)
             assert user.run(f'LOGIN {SPECIAL_WIRE} TestPass123') == f'200 OK LOGIN {SPECIAL_WIRE}'
             assert user.run('LOGOUT') == '200 OK LOGOUT'
+            for name in EXTRA_USERS:
+                encoded = wire_field(name)
+                assert user.run(f'LOGIN {encoded} {extra_password(name)}') == f'200 OK LOGIN {encoded}'
+                assert user.run('LOGOUT') == '200 OK LOGOUT'
             assert user.run('LOGIN bob WrongPass',('4', '5')) == '401 AUTH_ERROR "Invalid username or password"'
             assert user.run('LOGIN bob TestPass123') == '200 OK LOGIN bob'
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
