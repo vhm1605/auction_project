@@ -93,7 +93,7 @@ Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài k
 
 Server kiểm tra ID trong `BID item_id amount` và `BUY_NOW item_id` với vật phẩm đang đấu trong phòng trước khi ghi giao dịch. Nếu Carol và Bob cùng gửi `BUY_NOW 4`, lệnh xử lý trước sẽ mua món 4. Khi món 5 đã lên đấu, lệnh còn lại nhận `409 INVALID_STATE "Active item changed"`. Lệnh `BID 4 110000` đến muộn cũng bị từ chối. Món 5 giữ nguyên giá và chưa có người mua.
 
-Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử lý lần lượt. Giá sau phải cao hơn giá hiện tại ít nhất 10.000 đồng; giá mua ngay không phải trần giá tố. Giá mua ngay cố định, không thấp hơn giá khởi điểm, áp dụng cho vật phẩm ACTIVE kể cả khi đã có BID cao hơn. Đây là quy ước cho phần đề không quy định rõ. Timer của phòng được kiểm tra trước khi xử lý BID/BUY_NOW.
+Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử lý lần lượt. Giá sau phải cao hơn giá hiện tại ít nhất 10.000 đồng và thấp hơn giá mua ngay. Giá mua ngay cố định và phải cao hơn giá khởi điểm hơn 10.000 đồng để có ít nhất một mức tố hợp lệ. BUY_NOW áp dụng cho vật phẩm ACTIVE; muốn trả giá mua ngay thì dùng BUY_NOW thay cho BID. Đây là quy ước cho phần đề không quy định rõ. Timer của phòng được kiểm tra trước khi xử lý BID/BUY_NOW.
 
 ## 4. Yêu cầu secure coding
 

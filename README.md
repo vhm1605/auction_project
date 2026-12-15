@@ -17,7 +17,7 @@
 - Chủ phòng thêm vật phẩm, rút vật phẩm đang chờ.
 - Vật phẩm tự động lên đấu giá theo FIFO; mỗi phòng có tối đa một vật phẩm đang đấu.
 - Tố giá và mua ngay theo ID vật phẩm. Người bán không được tự tố giá hoặc mua vật phẩm của mình.
-- Mức tăng giá tối thiểu 10.000 đồng, không lấy giá mua ngay làm trần giá tố. Giá mua ngay cố định, không thấp hơn giá khởi điểm. BUY_NOW áp dụng cho vật phẩm ACTIVE, kể cả khi đã có BID.
+- Mức tăng giá tối thiểu 10.000 đồng; giá tố phải thấp hơn giá mua ngay. Giá mua ngay phải cao hơn giá khởi điểm hơn 10.000 đồng để tồn tại ít nhất một mức tố hợp lệ. BUY_NOW áp dụng cho vật phẩm ACTIVE, kể cả khi đã có BID.
 - Sau lần tố giá hợp lệ cuối cùng, server gửi thông báo ở giây 180, 210 và 240; kết thúc đấu giá ở thông báo thứ ba. Một lần tố giá hợp lệ mới đặt lại bộ đếm. Khi chưa có người tố giá, vật phẩm tiếp tục chờ.
 - Gửi sự kiện đến thành viên trong phòng; khôi phục trạng thái đấu giá sau khi khởi động lại.
 

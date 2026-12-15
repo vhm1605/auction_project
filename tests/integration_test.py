@@ -134,13 +134,14 @@ def main():
             assert bob.run('ADD_ITEM Bad Test 100000 200000',('4', '5')) == '403 FORBIDDEN "Only the room owner can add items"'
             assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
+            assert alice.run('ADD_ITEM Bad Test 100000 110000') == '422 INVALID_DATA "Invalid price"'
             for name, description in (('""', 'New'), ('x' * 81, 'New'),
                                       ('Item', '""'), ('Item', 'x' * 241)):
                 assert alice.run(f'ADD_ITEM {name} {description} 100000 200000') == '422 INVALID_DATA "Invalid item name or description"'
             item_fields = r'"Laptop Pro" "Used 14\" screen | case A\\B" 100000 200000'
             assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
             assert alice.expect('110 ITEM_STARTED 1 1 ') == '110 ITEM_STARTED 1 1 ' + item_fields
-            assert alice.run('ADD_ITEM Phone New 50000 50000').startswith('200 OK ADD_ITEM 2')
+            assert alice.run('ADD_ITEM Phone New 50000 90000').startswith('200 OK ADD_ITEM 2')
             assert alice.run('WITHDRAW_ITEM 2') == '200 OK WITHDRAW_ITEM 2'
             assert bob.expect('113 ITEM_EVENT 1 ADD 1 ') == '113 ITEM_EVENT 1 ADD 1 "Laptop Pro"'
             assert bob.expect('113 ITEM_EVENT 1 WITHDRAW 2')
@@ -156,6 +157,8 @@ def main():
             assert bob.run('BUY_NOW 1000000') == '409 INVALID_STATE "Active item changed"'
             assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "Active item changed"'
             assert bob.run('BID 1 105000') == '422 INVALID_DATA "Invalid bid amount"'
+            assert bob.run('BID 1 200000') == '422 INVALID_DATA "Invalid bid amount"'
+            assert bob.run('BID 1 210000') == '422 INVALID_DATA "Invalid bid amount"'
             assert bob.run('BID 1 9223372036854775808') == '422 INVALID_DATA "Invalid bid amount"'
             assert alice.run('BID 1 110000') == '403 FORBIDDEN "The seller cannot bid on their own item"'
             assert alice.run('BUY_NOW 1') == '403 FORBIDDEN "The seller cannot buy their own item"'
@@ -181,17 +184,17 @@ def main():
             assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "No active item"'
             assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=0'
             assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 SOLD ' + item_fields + ' 120000 carol carol 120000'
-            assert bob.get().endswith('50000 50000 50000 - - 0')
+            assert bob.get().endswith('50000 90000 50000 - - 0')
             assert bob.get() == '202 ITEM_DATA LIST_ITEMS 3 SOLD Mouse USB 10000 50000 10000 - bob 50000'
             assert alice.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert alice.run('CREATE_ROOM "New room"') == '200 OK CREATE_ROOM 3 "New room"'
-            assert alice.run('ADD_ITEM ResetTest Monitor 100000 110000') == '200 OK ADD_ITEM 4'
+            assert alice.run('ADD_ITEM ResetTest Monitor 100000 250000') == '200 OK ADD_ITEM 4'
             assert alice.expect('110 ITEM_STARTED 3 4 ')
             assert bob.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert bob.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert carol.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert carol.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
-            # Equal and higher bids than the buy-now price remain valid.
+            # The buy-now price is a strict upper bound for bids.
             assert bob.run('BID 4 110000') == '200 OK BID 4 110000'
             assert alice.expect('121 CLOSING_NOTICE 3 4 1/3', timeout=3)
             assert carol.run('BID 4 120000') == '200 OK BID 4 120000'
@@ -281,7 +284,7 @@ def main():
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
             assert user.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert user.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
-            assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 110000 120000 carol carol 120000')
+            assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 250000 120000 carol carol 120000')
             assert user.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 - - 0')
             assert user.run('EXIT') == '200 OK EXIT'
             user.close()

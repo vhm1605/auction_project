@@ -304,7 +304,7 @@ class AuctionServer {
         return error(fd, Code::INVALID_DATA, "Invalid item name or description");
       int64_t start = 0, buy = 0;
       if (!network::parse_positive(v[3], start) || !network::parse_positive(v[4], buy) ||
-          buy < start) return error(fd, Code::INVALID_DATA, "Invalid price");
+          buy - start <= network::MIN_INCREMENT) return error(fd, Code::INVALID_DATA, "Invalid price");
       const int id = state_.next_item_id;
       data::Item item;
       item.id = id;
@@ -362,7 +362,8 @@ class AuctionServer {
     if (action == "BID") {
       int64_t amount;
       if (!network::parse_positive(v[2], amount) ||
-          amount - item->highest_price < network::MIN_INCREMENT) return error(fd, Code::INVALID_DATA, "Invalid bid amount");
+          amount - item->highest_price < network::MIN_INCREMENT ||
+          amount >= item->buy_now_price) return error(fd, Code::INVALID_DATA, "Invalid bid amount");
       if (!db_.save_bid(item->id, username, amount, deadline_ms(bid_timeout_))) return storage_error(fd);
       item->highest_price = amount;
       item->highest_bidder = username;

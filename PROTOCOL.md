@@ -70,8 +70,8 @@ Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả v
 - Mỗi người chỉ tham gia một phòng tại một thời điểm. CREATE_ROOM tự động đưa chủ phòng vào phòng mới; muốn tạo hoặc tham gia phòng khác phải rời phòng hiện tại. LIST_ROOMS không yêu cầu đã vào phòng.
 - ADD_ITEM và WITHDRAW_ITEM chỉ dành cho chủ phòng; WITHDRAW_ITEM chỉ áp dụng cho vật phẩm QUEUED. LIST_ITEMS, BID và BUY_NOW yêu cầu là thành viên phòng; người bán không được tự tố giá hoặc mua vật phẩm của mình.
 - Vật phẩm tự động lên đấu theo FIFO, tối đa một vật phẩm ACTIVE mỗi phòng. Sau khi bán, kích hoạt vật phẩm QUEUED đầu tiên; nếu không còn thì phát QUEUE_EMPTY.
-- Giá khởi điểm và giá mua ngay là số nguyên dương, tối đa 9.000.000.000.000.000 đồng; giá mua ngay không thấp hơn giá khởi điểm. BID hợp lệ khi cao hơn giá hiện tại ít nhất 10.000 đồng, không bị chặn bởi giá mua ngay.
-- BUY_NOW mua trực tiếp vật phẩm ACTIVE với giá mua ngay niêm yết, không cần có BID trước đó, kể cả khi đã có BID cao hơn. Phạm vi ACTIVE, quan hệ giữa hai giá niêm yết và cấm tự mua/tố là quy ước triển khai cho những điểm đề không nói rõ.
+- Giá khởi điểm và giá mua ngay là số nguyên dương, tối đa 9.000.000.000.000.000 đồng; giá mua ngay phải cao hơn giá khởi điểm hơn 10.000 đồng để có ít nhất một mức tố hợp lệ. BID hợp lệ khi cao hơn giá hiện tại ít nhất 10.000 đồng và nhỏ hơn giá mua ngay. BID bằng hoặc cao hơn giá mua ngay trả 422 INVALID_DATA "Invalid bid amount".
+- BUY_NOW mua trực tiếp vật phẩm ACTIVE với giá mua ngay niêm yết, không cần có BID trước đó. Muốn mua tại giá niêm yết thì dùng BUY_NOW thay cho BID. Phạm vi ACTIVE, quan hệ giữa hai giá niêm yết và cấm tự mua/tố là quy ước triển khai cho những điểm đề không nói rõ.
 - Sau BID hợp lệ cuối cùng, server gửi CLOSING_NOTICE tại các mốc mục tiêu 180, 210 và 240 giây; sau thông báo thứ ba, người tố cao nhất được mua. BID hợp lệ mới trước khi phiên kết thúc đặt lại bộ đếm. Khi chưa có BID, không tự kết thúc.
 
 ### Thứ tự phản hồi và sự kiện
