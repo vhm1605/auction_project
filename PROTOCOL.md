@@ -33,7 +33,7 @@ ADD_ITEM "Laptop Pro" "Used 14\" screen" 100000 200000
 | `name` (vật phẩm) | 1–1000 ký tự | ASCII in được |
 | `description` | 1–1000 ký tự | ASCII in được |
 
-Các trường văn bản chỉ chấp nhận byte ASCII in được (0x20–0x7E). Client kiểm tra ASCII trước khi gửi; server kiểm tra từng trường sau khi phân tích lệnh. Server trả `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng, thông tin vật phẩm hoặc giá trị số không hợp lệ; thông tin đăng nhập sai trả `401 AUTH_ERROR "Invalid username or password"`. Sai cú pháp hoặc tên lệnh trả `400 INVALID_REQUEST`. Các lỗi này không tự đóng kết nối; CR không đứng ngay trước LF là lỗi phân tách dòng và server đóng kết nối sau khi gửi lỗi. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
+Các trường văn bản chỉ chấp nhận byte ASCII in được (0x20–0x7E). Client kiểm tra lựa chọn menu và không cho CR/LF nằm bên trong trường nhập; server kiểm tra ASCII, độ dài và giá trị từng trường sau khi phân tích lệnh. Client kiểm tra ASCII của phản hồi trước khi hiển thị. Server trả `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng, thông tin vật phẩm hoặc giá trị số không hợp lệ; thông tin đăng nhập sai trả `401 AUTH_ERROR "Invalid username or password"`. Sai cú pháp hoặc tên lệnh trả `400 INVALID_REQUEST`. Các lỗi này không tự đóng kết nối; CR không đứng ngay trước LF là lỗi phân tách dòng và server đóng kết nối sau khi gửi lỗi. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
 
 ## Yêu cầu và phản hồi thành công
 

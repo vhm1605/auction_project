@@ -71,8 +71,8 @@ public:
       if (line.empty()) {
         collecting = false; command.clear(); print_menu(); return false;
       }
-      if (!network::printable_ascii(line)) {
-        std::cout << "Invalid input. Use printable ASCII or press Enter to cancel.\n"; prompt(); return false;
+      if (line.find_first_of("\r\n") != std::string::npos) {
+        std::cout << "Invalid input. CR/LF is not allowed inside a field.\n"; prompt(); return false;
       }
       command += ' '; command += protocol::encode_field(line);
       if (++field < commands[choice].fields.size()) { prompt(); return false; }

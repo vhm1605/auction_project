@@ -154,6 +154,25 @@ def check_ascii_constraints(db_conn, env):
     print('PASS: PostgreSQL rejects invalid ASCII text fields')
 
 
+def check_client_validation(env):
+    # The terminal client forwards invalid field values to the server.
+    with room_session(env) as peer:
+        port = peer.socket.getpeername()[1]
+        client = Path(os.environ.get('AUCTION_CLIENT_BIN', str(ROOT / 'build' / 'auction_client')))
+        result = subprocess.run(
+            [str(client), '127.0.0.1', str(port)],
+            input=b'1\na\x7fb\npass\n1\nuser\np\x00\n1\nCaf\xc3\xa9\npass\n'
+                  b'1\nuser name\npass\n2\nmissing\npass\n13\n0\n',
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, timeout=10, check=True)
+        assert result.stdout.count(b'[SERVER] 422 INVALID_DATA "Invalid account format"') == 4, result.stdout
+        assert b'[SERVER] 401 AUTH_ERROR "Invalid username or password"' in result.stdout
+        assert b'[SERVER] 200 OK HELP ' in result.stdout
+        assert b'[SERVER] 200 OK EXIT' in result.stdout
+        assert b'Invalid input.' not in result.stdout
+    print('PASS: terminal client delegates field validation to server')
+
+
 def check_many_connections(env):
     # Both the test and server need enough descriptors for >1024 live sockets.
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -208,6 +227,7 @@ def suite(db_conn, many_connections=False):
         check_room_ids(db_conn, env)
         check_text_lengths(env)
         check_ascii_constraints(db_conn, env)
+        check_client_validation(env)
         if many_connections:
             check_many_connections(env)
     finally:
