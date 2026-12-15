@@ -1,14 +1,14 @@
 #include "network_utils.h"
 #include "protocol.h"
 #include <arpa/inet.h>
-#include <algorithm>
 #include <vector>
 #include <csignal>
 #include <cerrno>
 #include <string_view>
 #include <iostream>
 #include <netinet/in.h>
-#include <sys/select.h>
+#include <poll.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -109,7 +109,6 @@ int main(int argc, char* argv[]) {
       connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
     perror("connect"); close(fd); return 1;
   }
-  if (fd >= FD_SETSIZE) { close(fd); return 1; }
   // Avoid indefinite write block for a slow or nonresponsive server.
   timeval send_timeout{3, 0};
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
@@ -120,16 +119,16 @@ int main(int argc, char* argv[]) {
   std::string keyboard, incoming;
   bool input_open = true;
   while (true) {
-    fd_set readfds;
-    FD_ZERO(&readfds);
-    FD_SET(fd, &readfds);
-    if (input_open) FD_SET(STDIN_FILENO, &readfds);
-    int max_fd = std::max(fd, STDIN_FILENO);
-    int nready = select(max_fd + 1, &readfds, nullptr, nullptr, nullptr);
-    if (nready < 0) { if (errno == EINTR) continue; perror("select"); break; }
-    if (FD_ISSET(fd, &readfds)) {
+    pollfd sockets[] = {{fd, POLLIN, 0}, {input_open ? STDIN_FILENO : -1, POLLIN, 0}};
+    int nready = poll(sockets, 2, -1);
+    if (nready < 0) { if (errno == EINTR) continue; perror("poll"); break; }
+    if (sockets[0].revents & (POLLERR | POLLNVAL)) {
+      std::cerr << "Socket error\n"; close(fd); return 1;
+    }
+    if (sockets[0].revents & (POLLIN | POLLHUP)) {
       char bytes[4096];
       ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
+      if (n < 0 && errno == EINTR) continue;
       if (n <= 0) { std::cout << "Server closed connection\n"; break; }
       for (ssize_t i = 0; i < n; ++i) {
         if (bytes[i] == '\n') {
@@ -155,7 +154,7 @@ int main(int argc, char* argv[]) {
         }
       }
     }
-    if (input_open && FD_ISSET(STDIN_FILENO, &readfds)) {
+    if (input_open && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
       char bytes[1024];
       ssize_t n = read(STDIN_FILENO, bytes, sizeof(bytes));
       if (n <= 0) {

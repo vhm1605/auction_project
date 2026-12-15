@@ -5,7 +5,7 @@
 ## 1. Kiến trúc và công nghệ
 
 - C++17, CMake.
-- TCP/IPv4, socket nonblocking, I/O Multiplexing bằng `select()`. Server xử lý các kết nối trong một vòng lặp sự kiện; mỗi lượt gọi `accept()` tối đa một lần và `recv()`/`send()` tối đa một lần trên mỗi socket sẵn sàng.
+- TCP/IPv4, socket nonblocking, I/O Multiplexing bằng `poll()`. Server xử lý các kết nối trong một vòng lặp sự kiện; mỗi lượt gọi `accept()` tối đa một lần và `recv()`/`send()` tối đa một lần trên mỗi socket sẵn sàng.
 - Giao thức ứng dụng dạng văn bản, mỗi thông điệp kết thúc bằng CRLF.
 - PostgreSQL (libpq) để lưu trạng thái; OpenSSL (PBKDF2-HMAC-SHA256) để băm mật khẩu.
 - Client terminal với menu đánh số, nhận thông báo từ server trong khi người dùng nhập lệnh.
@@ -21,7 +21,7 @@
 - Sau lần tố giá hợp lệ cuối cùng, server gửi thông báo ở giây 180, 210 và 240; kết thúc đấu giá ở thông báo thứ ba. Một lần tố giá hợp lệ mới đặt lại bộ đếm. Khi chưa có người tố giá, vật phẩm tiếp tục chờ.
 - Gửi sự kiện đến thành viên trong phòng; khôi phục trạng thái đấu giá sau khi khởi động lại.
 
-**Giả định tài nguyên:** không đặt hạn mức riêng cho số tài khoản, phòng, vật phẩm, thành viên hay dung lượng hàng đợi gửi hoặc độ dài tổng thể của dòng thông điệp. ID dùng số nguyên 32-bit, giả định không cạn miền ID. Giữ giới hạn file descriptor của `select()`, kiểm tra định dạng giao thức và quy tắc nghiệp vụ.
+**Giả định tài nguyên:** không đặt hạn mức riêng cho số tài khoản, phòng, vật phẩm, thành viên hay dung lượng hàng đợi gửi hoặc độ dài tổng thể của dòng thông điệp. ID dùng số nguyên 32-bit, giả định không cạn miền ID. Danh sách socket động, không đặt hạn mức kết nối trong ứng dụng; vẫn chịu giới hạn tài nguyên hệ điều hành. Giữ kiểm tra định dạng giao thức và quy tắc nghiệp vụ.
 
 ## 3. Cấu trúc project
 
@@ -107,6 +107,8 @@ Tạo một database riêng cho kiểm thử:
 sudo -u postgres createdb -O auction_user auction_test
 export TEST_DB_CONN_STR='host=127.0.0.1 port=5432 dbname=auction_test user=auction_user password=YOUR_PASSWORD'
 python3 -B tests/run_postgres_tests.py
+# Để kiểm thử hơn 1024 kết nối đồng thời (cần đủ file descriptor):
+python3 -B tests/run_postgres_tests.py --many-connections
 ```
 
 Bộ test tạo schema tạm, chạy server thật qua TCP, kiểm tra giao thức, phân quyền, đấu giá, danh sách dữ liệu lớn và khả năng khôi phục trạng thái từ PostgreSQL, sau đó xóa schema tạm.

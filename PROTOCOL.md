@@ -52,7 +52,7 @@ Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả v
 
 ### ID phòng và vật phẩm
 
-ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Giữ giới hạn FD của `select()` và quy tắc định dạng thông điệp.
+ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Không đặt hạn mức số kết nối ở tầng ứng dụng; giới hạn thực tế phụ thuộc hệ điều hành. Giữ quy tắc định dạng thông điệp.
 
 Với `LIST_ROOMS`, server đưa các phòng hiện có vào hàng đợi gửi theo thứ tự ID tăng dần tại thời điểm xử lý lệnh. Phòng được tạo sau đó xuất hiện trong lần liệt kê tiếp theo.
 

@@ -5,6 +5,7 @@ Prerequisite: PostgreSQL + psql; TEST_DB_CONN_STR must point to a DATABASE
 that the testing role owns. Does not touch the production auction schema.
 """
 import os
+import resource
 import secrets
 import shutil
 import subprocess
@@ -91,7 +92,34 @@ def check_room_ids(db_conn, env):
     print('PASS: large room/item lists, large IDs and restart persistence')
 
 
-def suite(db_conn):
+def check_many_connections(env):
+    # Both the test and server need enough descriptors for >1024 live sockets.
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    required = 1200
+    if soft < required:
+        if hard != resource.RLIM_INFINITY and hard < required:
+            raise RuntimeError("Raise RLIMIT_NOFILE to at least 1200 for this test")
+        resource.setrlimit(resource.RLIMIT_NOFILE, (required, hard))
+    with tempfile.TemporaryDirectory(prefix='auction-many-') as directory:
+        port = free_port()
+        server = start(port, directory, env)
+        peers = []
+        try:
+            for _ in range(1100):
+                peers.append(Peer(port))
+            for peer in (peers[-1], peers[0], peers[1024]):
+                assert peer.run('HELP').startswith('200 OK HELP ')
+            for peer in peers:
+                assert peer.run('HELP').startswith('200 OK HELP ')
+            print('PASS: 1100 simultaneous TCP connections all respond to HELP')
+        finally:
+            for peer in peers:
+                peer.close()
+            server.terminate()
+            server.communicate(timeout=5)
+
+
+def suite(db_conn, many_connections=False):
     schema = 'auction_test_' + secrets.token_hex(6)
     env = os.environ.copy()
     env.pop('PGOPTIONS', None)
@@ -116,6 +144,8 @@ def suite(db_conn):
             assert out == result, f'Unexpected query result: {sql} => {out} (expected {result})'
         print('PASS: PostgreSQL tables contain correct users, rooms, bids and sales')
         check_room_ids(db_conn, env)
+        if many_connections:
+            check_many_connections(env)
     finally:
         env.pop('PGOPTIONS', None)
         pg(f'DROP SCHEMA {schema} CASCADE', db_conn, env)
@@ -127,7 +157,9 @@ def main():
         raise SystemExit('Set TEST_DB_CONN_STR to a dedicated test database connection string')
     if not shutil.which('psql'):
         raise SystemExit('psql was not found (install postgresql-client)')
-    suite(conn)
+    if sys.argv[1:] not in ([], ['--many-connections']):
+        raise SystemExit('Usage: run_postgres_tests.py [--many-connections]')
+    suite(conn, '--many-connections' in sys.argv)
     print('POSTGRESQL TEST SUITE COMPLETE')
 
 

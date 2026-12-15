@@ -15,7 +15,8 @@
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <arpa/inet.h>
-#include <sys/select.h>
+#include <poll.h>
+#include <vector>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
@@ -377,7 +378,7 @@ class AuctionServer {
   void receive_from(int fd, data::Client& c) {
     char bytes[4096];
     auto& line = c.input_line;
-    // Read once per ready socket per select() iteration.
+    // Read once per ready socket per poll() iteration.
     ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
     if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
     if (n <= 0) { c.drop = true; return; }
@@ -443,45 +444,55 @@ public:
         listen(listen_fd, SOMAXCONN) < 0 || !network::set_nonblocking(listen_fd)) {
       perror("bind/listen/nonblocking"); close(listen_fd); return 1;
     }
-    if (listen_fd >= FD_SETSIZE) {
-      std::cerr << "Listening descriptor exceeds select() FD_SETSIZE limit\n";
-      close(listen_fd); return 1;
-    }
     std::cout << "Auction server (PostgreSQL) listening on port " << port << "; loaded " << state_.users.size()
               << " accounts, " << state_.rooms.size() << " rooms; bid timeout " << bid_timeout_ << "s; notice gap " << notice_gap_ << "s\n" << std::flush;
 
     for (;;) {
       check_timers();
-      fd_set readfds, writefds;
-      FD_ZERO(&readfds); FD_ZERO(&writefds);
-      FD_SET(listen_fd, &readfds);
-      int max_fd = listen_fd;
+      std::vector<pollfd> sockets;
+      sockets.reserve(state_.clients.size() + 1);
+      sockets.push_back({listen_fd, POLLIN, 0});
       for (const auto& [fd, c] : state_.clients) {
         if (c.drop || (c.closing && c.output.empty())) continue;
-        if (!c.closing) FD_SET(fd, &readfds);
-        if (!c.output.empty()) FD_SET(fd, &writefds);
-        max_fd = std::max(max_fd, fd);
+        short events = 0;
+        if (!c.closing) events |= POLLIN;
+        if (!c.output.empty()) events |= POLLOUT;
+        sockets.push_back({fd, events, 0});
       }
-      timeval timeout{0, 100000}; // check timers every 100ms
-      int ready = select(max_fd + 1, &readfds, &writefds, nullptr, &timeout);
-      if (ready < 0 && errno != EINTR) { perror("select"); break; }
-      if (ready > 0 && FD_ISSET(listen_fd, &readfds)) {
+      int ready = poll(sockets.data(), sockets.size(), 100);
+      if (ready < 0) {
+        if (errno == EINTR) continue;
+        perror("poll"); break;
+      }
+      if (sockets[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        std::cerr << "Listening socket failed\n"; break;
+      }
+      if (sockets[0].revents & POLLIN) {
         int fd = accept(listen_fd, nullptr, nullptr);
         if (fd < 0) {
           if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK) perror("accept");
-        } else if (fd >= FD_SETSIZE || !network::set_nonblocking(fd)) {
+        } else if (!network::set_nonblocking(fd)) {
           close(fd);
         } else {
           state_.clients.try_emplace(fd);
           queue(fd, Code::CONNECTED, {"Send HELP for commands"});
         }
       }
-      // Handlers only flag closed connections. Erase them after all ready I/O.
-      if (ready > 0) {
-        for (auto& [fd, c] : state_.clients) {
-          if (!c.closing && !c.drop && FD_ISSET(fd, &readfds)) receive_from(fd, c);
-          if (!c.drop && FD_ISSET(fd, &writefds)) send_to(fd, c);
+      // Process only descriptors monitored by this poll() call.
+      for (size_t i = 1; i < sockets.size() && ready > 0; ++i) {
+        const auto& socket = sockets[i];
+        if (!socket.revents) continue;
+        auto& c = state_.clients.at(socket.fd);
+        if (socket.revents & (POLLERR | POLLNVAL)) {
+          c.drop = true;
+          continue;
         }
+        if (!c.closing && !c.drop && (socket.revents & (POLLIN | POLLHUP)))
+          receive_from(socket.fd, c);
+        if (!c.drop && (socket.revents & POLLOUT))
+          send_to(socket.fd, c);
+        if ((socket.revents & POLLHUP) && c.closing && !(socket.revents & POLLOUT))
+          c.drop = true;
       }
       for (auto it = state_.clients.begin(); it != state_.clients.end();) {
         auto& [fd, c] = *it;

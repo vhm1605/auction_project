@@ -9,11 +9,11 @@
 | Lec03 - Socket API Introduction | stream sockets, `sockaddr_in`, socket address | `AF_INET`, `SOCK_STREAM`, `htons()`, `inet_pton()` |
 | Lec04 - Elementary Sockets | `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, thiết kế protocol | server/client TCP theo đúng chuỗi API; protocol text line |
 | Lec05 - Concurrent TCP Server | blocking/nonblocking, concurrent server, thread per client | server hỗ trợ đồng thời nhưng dùng `select`, thay vì mỗi client một thread |
-| Lec06 - I/O Multiplexing Server | `select()`, `FD_ZERO`, `FD_SET`, `FD_ISSET`, timeval | theo dõi listening socket và nhiều client; lắng nghe cả sự kiện writable |
+| Lec06 - I/O Multiplexing Server | `poll()`, `pollfd`, `events`, `revents`, `POLLIN`, `POLLOUT` | theo dõi listening socket và nhiều client; lắng nghe cả sự kiện writable |
 | Lec07 - Advanced I/O | nonblocking I/O, `fcntl`, `EAGAIN` | socket nonblocking; không bị kẹt khi một client không nhận dữ liệu |
 | Lec08 - Broadcasting & Multicasting | phân biệt broadcast UDP so với TCP | **không dùng UDP `SO_BROADCAST` cho phiên đấu TCP**; thay bằng application-level fan-out đến thành viên trong phòng |
 
-Server sử dụng I/O Multiplexing bằng `select()` và socket nonblocking. Client chạy trên terminal. PostgreSQL lưu dữ liệu bền vững; OpenSSL PBKDF2 và `RAND_bytes` bảo vệ mật khẩu lưu trữ.
+Server sử dụng I/O Multiplexing bằng `poll()` và socket nonblocking. Client chạy trên terminal. PostgreSQL lưu dữ liệu bền vững; OpenSSL PBKDF2 và `RAND_bytes` bảo vệ mật khẩu lưu trữ.
 
 ## 2. Mô hình hệ thống
 
@@ -23,7 +23,7 @@ Server sử dụng I/O Multiplexing bằng `select()` và socket nonblocking. Cl
        +----------- TCP ------+------------------------+
                                |
              +----------------------------------+
-             | C++ server: select() event loop  |
+             | C++ server: poll() event loop    |
              | listen_fd + multiple client_fds |
              | - parse protocol lines          |
              | - session authentication        |
@@ -53,14 +53,14 @@ TCP bytes -> recv(fd, buf, 4096) -> append characters to input_line
                               v
                   queue replies and events per fd
                               v
-                       select(writefds)
+                       poll(POLLOUT)
                               v
                    send(fd, partial bytes, MSG_NOSIGNAL)
 ```
 
 Dòng thông điệp không có giới hạn độ dài riêng; `std::string` tích lũy dữ liệu qua nhiều lần `recv()` cho tới CRLF. Hàng đợi gửi của mỗi client tự mở rộng theo dữ liệu, không đặt hạn mức dung lượng. Với `LIST_ROOMS`, server đưa số phòng và từng dòng dữ liệu phòng vào cùng hàng đợi gửi theo ID tăng dần. Phòng tạo sau thời điểm xử lý lệnh sẽ xuất hiện trong lần liệt kê tiếp theo.
 
-Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài khoản. ID phòng và vật phẩm vẫn dùng `int` 32-bit / PostgreSQL `INTEGER`; giả định không cạn miền ID. Giữ giới hạn FD của `select()`. Mỗi người chỉ được ở một phòng tại một thời điểm.
+Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài khoản. ID phòng và vật phẩm vẫn dùng `int` 32-bit / PostgreSQL `INTEGER`; giả định không cạn miền ID. Danh sách `vector<pollfd>` tự mở rộng, không đặt giới hạn số kết nối trong ứng dụng. Mỗi người chỉ được ở một phòng tại một thời điểm.
 
 ## 3. Trạng thái vật phẩm và thời gian
 
@@ -102,10 +102,10 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 | **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được. |
 | **Buffer overflow** | `std::string` tự mở rộng để ghép dòng; kiểm tra cú pháp và định dạng trường; không `strcpy`, không `gets`. Giả định bộ nhớ không cạn. |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra trước khi +10000 |
-| **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, giới hạn `fd < FD_SETSIZE`, không giữ iterator bị invalidation khi đóng client |
+| **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, duyệt danh sách `pollfd` và dọn kết nối sau khi xử lý I/O |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | Mỗi vòng `select()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
+| **Resource exhaustion** | Mỗi vòng `poll()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn; hệ điều hành vẫn có giới hạn file descriptor. |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | file `activity.log` 0600, ghi nối tiếp theo thời gian; không ghi mật khẩu |
 
@@ -116,7 +116,7 @@ Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi đ�
 | Mục | Điểm tối đa | Vị trí triển khai |
 |---|---:|---|
 | Xử lý truyền dòng | 1 | `server.cpp` -> `receive_from()`, `client.cpp` -> stdin/socket buffering |
-| Cơ chế vào/ra socket server | 2 | `server.cpp` -> `run()`, `select()`, `send_to()` |
+| Cơ chế vào/ra socket server | 2 | `server.cpp` -> `run()`, `poll()`, `send_to()` |
 | Đăng ký/quản lý tài khoản | 2 | `REGISTER`; `persistence_pg.cpp` + PBKDF2 trong `persistence.cpp` |
 | Đăng nhập/quản lý phiên | 2 | `LOGIN`, `LOGOUT`, `session_user()`, `end_session()` |
 | Kiểm soát quyền phòng | 1 | `joined_room()` và kiểm tra `room.owner` trong `item_command()` |
@@ -146,7 +146,7 @@ Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi đ�
 
 ## 7. Client và giao thức
 
-Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `select()` ngay cả khi người dùng đang nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
+Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `poll()` ngay cả khi người dùng đang nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
 
 `include/protocol.h` định nghĩa 14 lệnh, 18 mã phản hồi và cách xử lý dấu nháy. Server kiểm tra cú pháp và số trường trong `command()` trước khi xử lý tài khoản, phòng (`room_command()`) và vật phẩm (`item_command()`). Client kiểm tra mã và tên thông báo theo [đặc tả giao thức](PROTOCOL.md).
 
@@ -160,4 +160,4 @@ Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận th�
 
 ## 9. Kiểm thử
 
-`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử danh sách lớn và ID phòng/vật phẩm lớn rồi dọn schema. Xem [hướng dẫn chạy kiểm thử](README.md#7-kiểm-thử).
+`tests/integration_test.py` kiểm tra giao thức và nghiệp vụ qua TCP thật. `tests/run_postgres_tests.py` tạo schema tạm, chạy bộ test TCP, đối chiếu dữ liệu trong PostgreSQL, thử danh sách lớn và ID phòng/vật phẩm lớn rồi dọn schema. Tùy chọn `--many-connections` kiểm thử 1100 kết nối TCP đồng thời. Xem [hướng dẫn chạy kiểm thử](README.md#7-kiểm-thử).
