@@ -221,10 +221,18 @@ def main():
                 assert bob.expect('200 OK LIST_ROOMS ') == '200 OK LIST_ROOMS 3'
                 for _ in range(3):
                     assert bob.expect('201 ROOM_DATA LIST_ROOMS ')
-            # oversized line: error and graceful disconnection
+            # Long lines are accumulated across reads and validated by command syntax.
             intruder = Peer(port)
-            intruder.send_raw(b'X'*2500+b'\r\n')
-            assert intruder.expect('400 INVALID_REQUEST "Invalid or oversized message"').startswith('400 INVALID_REQUEST "Invalid or oversized message"')
+            intruder.send_raw(b'X'*10000+b'\r\nHELP\r\n')
+            assert intruder.get() == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert intruder.expect('200 OK HELP ')
+            # Field validation is independent of total line length.
+            assert intruder.run('REGISTER ' + 'x'*5000 + ' TestPass123') == '422 INVALID_DATA "Invalid account format"'
+            assert intruder.run('HELP').startswith('200 OK HELP ')
+            # Invalid control characters are still rejected.
+            intruder.send_raw(b'HELP\x00\r\n')
+            assert intruder.expect('400 INVALID_REQUEST "Invalid message"')
+            assert intruder.socket.recv(1) == b''
             intruder.close()
             # 1 online account cannot log in again concurrently
             intruder = Peer(port)

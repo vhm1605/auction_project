@@ -1,6 +1,6 @@
 # Giao thức ứng dụng đấu giá qua TCP
 
-Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`).
+Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`). Không đặt giới hạn độ dài tổng thể của dòng; các trường dữ liệu vẫn tuân theo quy tắc định dạng và nghiệp vụ.
 
 - Client gửi yêu cầu theo dạng `COMMAND [fields...]`.
 - Server gửi phản hồi và sự kiện theo dạng `CODE MESSAGE [fields...]`. Mỗi mã số `CODE` tương ứng với một tên thông báo `MESSAGE` cố định.
@@ -84,7 +84,7 @@ Server trả lỗi theo dạng `CODE MESSAGE "DESCRIPTION"`. Cột `DESCRIPTION`
 
 | Mã | Tên thông báo | `DESCRIPTION` | Ý nghĩa |
 |---|---|---|---|
-| 400 | INVALID_REQUEST | Invalid or oversized message | Thông điệp không hợp lệ hoặc quá dài. |
+| 400 | INVALID_REQUEST | Invalid message | Thông điệp chứa ký tự điều khiển không hợp lệ hoặc CR sai vị trí. |
 | 400 | INVALID_REQUEST | Invalid line ending | Ký tự kết thúc dòng không hợp lệ. |
 | 400 | INVALID_REQUEST | Invalid command or argument count | Lệnh không hợp lệ hoặc sai số lượng tham số. |
 | 401 | AUTH_ERROR | Session already authenticated | Phiên hiện tại đã đăng nhập. |

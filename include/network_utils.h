@@ -3,7 +3,6 @@
 #include <string>
 
 namespace network {
-constexpr size_t MAX_LINE = 2048;
 constexpr int64_t MAX_PRICE = 9000000000000000LL;
 constexpr int64_t MIN_INCREMENT = 10000;
 bool set_nonblocking(int fd);

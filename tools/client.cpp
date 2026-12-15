@@ -73,8 +73,7 @@ public:
       }
       const std::string encoded = protocol::encode_field(line);
       if (line.empty() || line.find('|') != std::string::npos ||
-          line.find('\r') != std::string::npos || line.find('\0') != std::string::npos ||
-          command.size() + encoded.size() + 1 > network::MAX_LINE) {
+          line.find('\r') != std::string::npos || line.find('\0') != std::string::npos) {
         std::cout << "Invalid input. Retry or enter /cancel.\n"; prompt(); return false;
       }
       command += ' '; command += encoded;
@@ -149,9 +148,8 @@ int main(int argc, char* argv[]) {
           if (fields[0] == "200" && fields.size() == 3 && fields[2] == "EXIT") { close(fd); return 0; }
           incoming.clear();
           if (input_open) menu.prompt();
-        } else if ((!incoming.empty() && incoming.back() == '\r') ||
-                   (bytes[i] != '\r' && incoming.size() >= network::MAX_LINE)) {
-          std::cerr << "Invalid or oversized response\n"; close(fd); return 1;
+        } else if (!incoming.empty() && incoming.back() == '\r') {
+          std::cerr << "Invalid server line ending\n"; close(fd); return 1;
         } else {
           incoming.push_back(bytes[i]);
         }
@@ -177,8 +175,7 @@ int main(int argc, char* argv[]) {
               print_menu();
             }
             keyboard.clear();
-          } else if (keyboard.size() < network::MAX_LINE) keyboard.push_back(bytes[i]);
-          else { std::cerr << "Input line too long\n"; close(fd); return 1; }
+          } else keyboard.push_back(bytes[i]);
         }
       }
     }

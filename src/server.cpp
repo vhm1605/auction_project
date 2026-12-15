@@ -43,12 +43,8 @@ class AuctionServer {
   std::string directory_;
   const int bid_timeout_, notice_gap_;
 
-  void set_line(data::Client& client, data::Reply& reply, Code code, protocol::Fields fields) {
+  void set_line(data::Reply& reply, Code code, protocol::Fields fields) {
     reply.line = protocol::format(code, fields);
-    if (reply.line.size() > network::MAX_LINE) {
-      client.drop = true; // invalid outgoing protocol line
-      return;
-    }
     reply.line += protocol::CRLF;
   }
 
@@ -57,8 +53,8 @@ class AuctionServer {
     if (it == state_.clients.end() || it->second.drop) return nullptr;
     data::Client& client = it->second;
     auto& reply = client.output.emplace_back();
-    set_line(client, reply, code, fields);
-    return client.drop ? nullptr : &reply;
+    set_line(reply, code, fields);
+    return &reply;
   }
 
   void error(int fd, Code code, const std::string& message) {
@@ -411,8 +407,8 @@ class AuctionServer {
           error(fd, Code::INVALID_REQUEST, "Invalid line ending");
         }
         line.clear();
-      } else if (after_cr || ch == 0x7f || (ch != '\r' && (ch < 0x20 || line.size() >= network::MAX_LINE))) {
-        error(fd, Code::INVALID_REQUEST, "Invalid or oversized message");
+      } else if (after_cr || ch == 0x7f || (ch != '\r' && ch < 0x20)) {
+        error(fd, Code::INVALID_REQUEST, "Invalid message");
         c.closing = true;
       } else {
         line.push_back(bytes[i]);
@@ -440,7 +436,7 @@ class AuctionServer {
       } else {
         const auto& [id, room] = *reply.next_room++;
         --reply.rooms_left;
-        set_line(c, reply, Code::ROOM_DATA,
+        set_line(reply, Code::ROOM_DATA,
                  {"LIST_ROOMS", to_string(id), room.name, room.owner, to_string(room.members.size())});
       }
     }

@@ -21,7 +21,7 @@
 - Sau lần tố giá hợp lệ cuối cùng, server gửi thông báo ở giây 180, 210 và 240; kết thúc đấu giá ở thông báo thứ ba. Một lần tố giá hợp lệ mới đặt lại bộ đếm. Khi chưa có người tố giá, vật phẩm tiếp tục chờ.
 - Gửi sự kiện đến thành viên trong phòng; khôi phục trạng thái đấu giá sau khi khởi động lại.
 
-**Giả định tài nguyên:** không đặt hạn mức riêng cho số tài khoản, phòng, vật phẩm, thành viên hay dung lượng hàng đợi gửi. ID dùng số nguyên 32-bit, giả định không cạn miền ID. Giữ giới hạn file descriptor của `select()`, kiểm tra định dạng giao thức và quy tắc nghiệp vụ.
+**Giả định tài nguyên:** không đặt hạn mức riêng cho số tài khoản, phòng, vật phẩm, thành viên hay dung lượng hàng đợi gửi hoặc độ dài tổng thể của dòng thông điệp. ID dùng số nguyên 32-bit, giả định không cạn miền ID. Giữ giới hạn file descriptor của `select()`, kiểm tra định dạng giao thức và quy tắc nghiệp vụ.
 
 ## 3. Cấu trúc project
 
