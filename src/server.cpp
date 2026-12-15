@@ -494,16 +494,16 @@ public:
         bool writable = socket.revents & POLLOUT;
         bool hangup   = socket.revents & POLLHUP;
 
-        // Receive data.
+        // Receive remaining data, even after a hang-up.
         if (!c.closing && !c.drop && (readable || hangup))
           receive_from(socket.fd, c);
 
-        // Send data.
-        if (!c.drop && writable)
+        // Send only when the connection has not hung up.
+        if (!c.drop && writable && !hangup)
           send_to(socket.fd, c);
 
-        // Handle hang-up while closing.
-        if (hangup && c.closing && !writable)
+        // Drop a closing connection on hang-up.
+        if (hangup && c.closing)
           c.drop = true;
       }
       for (auto it = state_.clients.begin(); it != state_.clients.end();) {
