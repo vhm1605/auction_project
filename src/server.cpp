@@ -385,8 +385,8 @@ class AuctionServer {
     // Read once per ready socket per poll() iteration.
     ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
     if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) return;
-    // EOF closes the peer's sending half; flush queued replies before closing.
-    if (n == 0) { c.closing = true; return; }
+    // A peer that closes its sending side without EXIT is disconnected immediately.
+    if (n == 0) { c.drop = true; return; }
     if (n < 0) { c.drop = true; return; }
     for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
       const char ch = bytes[i];

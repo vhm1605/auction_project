@@ -292,27 +292,29 @@ def main():
             assert intruder.get() == '400 INVALID_REQUEST "Invalid message"'
             assert intruder.socket.recv(1) == b''
             intruder.close()
-            # A peer can stop sending without EXIT and still receive all queued replies.
+            # A peer that closes its sending half without EXIT is dropped immediately.
             half_closed = Peer(port)
             try:
-                half_closed.send_raw(b'HELP\r\n' * 3)
                 half_closed.socket.shutdown(socket.SHUT_WR)
-                for _ in range(3):
-                    assert half_closed.get().startswith('200 OK HELP ')
-                assert not half_closed.pending and half_closed.socket.recv(1) == b''
+                assert half_closed.socket.recv(1) == b''
             finally:
                 half_closed.close()
             # 1 online account cannot log in again concurrently
             intruder = Peer(port)
             assert intruder.run('LOGIN bob TestPass123',('4', '5')) == '401 AUTH_ERROR "Account already logged in elsewhere"'
-            # Disconnect releases the session. EXIT must flush replies even after a TCP half-close.
+            # Disconnect releases the session; an EOF without EXIT drops that connection.
             bob.close()
             assert carol.expect('111 MEMBER_EVENT 3 LEAVE bob')
-            intruder.send_raw(b'LOGIN bob TestPass123\r\nEXIT\r\n')
-            intruder.socket.shutdown(socket.SHUT_WR)
+            intruder.send_raw(b'LOGIN bob TestPass123\r\n')
             assert intruder.get() == '200 OK LOGIN bob'
-            assert intruder.get() == '200 OK EXIT'
-            assert not intruder.pending and intruder.socket.recv(1) == b''
+            intruder.socket.shutdown(socket.SHUT_WR)
+            assert intruder.socket.recv(1) == b''
+            intruder.close()
+            # EOF cleanup releases the account; a new session can log in and exit normally.
+            intruder = Peer(port)
+            assert intruder.run('LOGIN bob TestPass123') == '200 OK LOGIN bob'
+            assert intruder.run('EXIT') == '200 OK EXIT'
+            assert intruder.socket.recv(1) == b''
             intruder.close()
             print('PASS: register/login, room permissions, FIFO, withdrawal, bids, 3 notices, buy now, TCP framing, bounds')
         finally:

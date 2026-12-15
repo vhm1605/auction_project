@@ -158,9 +158,13 @@ int main(int argc, char* argv[]) {
     if (input_open && (sockets[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
       char bytes[1024];
       ssize_t n = read(STDIN_FILENO, bytes, sizeof(bytes));
+      if (n < 0 && errno == EINTR) continue;
       if (n <= 0) {
         input_open = false;
-        shutdown(fd, SHUT_WR);
+        const std::string exit_command = std::string("EXIT") + protocol::CRLF;
+        if (!network::send_all(fd, exit_command.data(), exit_command.size())) {
+          std::cerr << "Send failed\\n"; close(fd); return 1;
+        }
       } else {
         for (ssize_t i = 0; i < n; ++i) {
           if (bytes[i] == '\n') {

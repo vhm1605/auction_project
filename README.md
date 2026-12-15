@@ -95,7 +95,7 @@ Terminal client (mở nhiều terminal để thử nhiều người dùng):
 ./build/auction_client 127.0.0.1 8080
 ```
 
-Sử dụng menu để đăng ký, đăng nhập và tham gia đấu giá. Username, password, tên phòng, tên vật phẩm và mô tả đều dài 1–1000 ký tự ASCII in được. Username và password không chứa dấu cách. Client chỉ kiểm tra lựa chọn menu và ký tự CR/LF trong trường nhập; server kiểm tra ASCII, độ dài, định dạng dữ liệu và nghiệp vụ của từng lệnh. Khi nhập dữ liệu, nhấn Enter trên trường rỗng để hủy thao tác đang nhập.
+Sử dụng menu để đăng ký, đăng nhập và tham gia đấu giá. Chọn `0` hoặc nhấn Ctrl+D để gửi lệnh `EXIT` và chờ server xác nhận. Username, password, tên phòng, tên vật phẩm và mô tả đều dài 1–1000 ký tự ASCII in được. Username và password không chứa dấu cách. Client chỉ kiểm tra lựa chọn menu và ký tự CR/LF trong trường nhập; server kiểm tra ASCII, độ dài, định dạng dữ liệu và nghiệp vụ của từng lệnh. Khi nhập dữ liệu, nhấn Enter trên trường rỗng để hủy thao tác đang nhập.
 
 Để demo nhanh thời gian kết thúc đấu giá, có thể chạy server với `--bid-timeout 3 --notice-gap 2`.
 

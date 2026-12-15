@@ -170,7 +170,13 @@ def check_client_validation(env):
         assert b'[SERVER] 200 OK HELP ' in result.stdout
         assert b'[SERVER] 200 OK EXIT' in result.stdout
         assert b'Invalid input.' not in result.stdout
-    print('PASS: terminal client delegates field validation to server')
+
+        eof_result = subprocess.run(
+            [str(client), '127.0.0.1', str(port)],
+            input=b'', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, timeout=10, check=True)
+        assert b'[SERVER] 200 OK EXIT' in eof_result.stdout, eof_result.stdout
+    print('PASS: terminal client validation and Ctrl+D-to-EXIT behavior')
 
 
 def check_many_connections(env):

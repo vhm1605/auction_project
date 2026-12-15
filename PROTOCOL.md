@@ -54,7 +54,7 @@ Các trường văn bản chỉ chấp nhận byte ASCII in được (0x20–0x7
 | Xem danh sách lệnh | `HELP` | `200 OK HELP command1 command2 ...` |
 | Đóng kết nối | `EXIT` | `200 OK EXIT` |
 
-Với `LIST_ROOMS` và `LIST_ITEMS`, server trả về số lượng trước, sau đó gửi một thông điệp dữ liệu cho mỗi phòng hoặc vật phẩm. `HELP` liệt kê đủ 14 lệnh. Với `EXIT`, server gửi `200 OK EXIT` trước khi đóng kết nối.
+Với `LIST_ROOMS` và `LIST_ITEMS`, server trả về số lượng trước, sau đó gửi một thông điệp dữ liệu cho mỗi phòng hoặc vật phẩm. `HELP` liệt kê đủ 14 lệnh. Với `EXIT`, server gửi `200 OK EXIT` trước khi đóng kết nối. Client chuyển EOF ở stdin (Ctrl+D) thành lệnh `EXIT` và chờ xác nhận. Nếu peer đóng chiều gửi TCP mà không gửi `EXIT`, server drop kết nối ngay và không flush các phản hồi đang chờ; half-close không được hỗ trợ như một cách thoát có trật tự.
 
 ### Chọn vật phẩm để tố giá hoặc mua ngay
 
