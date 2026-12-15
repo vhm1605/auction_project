@@ -431,7 +431,6 @@ public:
       std::cerr << "Cannot initialize PostgreSQL: " << db_.last_error() << '\n';
       return 1;
     }
-    logger::set_database(&db_);
     int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd < 0) { perror("socket"); return 1; }
     int opt = 1;

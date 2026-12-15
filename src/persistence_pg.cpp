@@ -215,8 +215,4 @@ bool PostgresPersistence::finish_item(int sold_id,const std::string& buyer,int64
   }
   return transaction(stmts);
 }
-bool PostgresPersistence::log_activity(const std::string& action,const std::string& username,const std::string& detail) {
-  return query("INSERT INTO activity_logs(action,username,detail) VALUES($1,$2,$3)",
-               {action,username,detail},true);
-}
 }

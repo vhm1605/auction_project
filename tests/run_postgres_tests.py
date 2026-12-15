@@ -101,7 +101,7 @@ def suite(db_conn):
         env['DB_CONN_STR'] = db_conn
         run(['psql', '-X', db_conn, '-v', 'ON_ERROR_STOP=1', '-f', 'database/schema.sql'], env)
         run([sys.executable, 'tests/integration_test.py'], env)
-        # Verify database persistence and logging independently of the server's responses.
+        # Verify database persistence independently of the server's responses.
         for sql, result in [
             ("SELECT count(*) FROM users", '4'),
             ("SELECT count(*) FROM rooms", '3'),
@@ -109,13 +109,12 @@ def suite(db_conn):
             ("SELECT count(*) FROM items WHERE status='SOLD'", '4'),
             ("SELECT count(*) FROM items WHERE id=6 AND status='ACTIVE' AND buyer IS NULL "
              "AND highest_bidder IS NULL AND highest_price=start_price", '1'),
-            ("SELECT count(*) FROM activity_logs WHERE action LIKE 'SOLD_%'", '4'),
             ("SELECT count(*) FROM users WHERE password_hash_hex='TestPass123'", '0'),
         ]:
             out = subprocess.check_output(['psql', '-X', db_conn, '-At', '-c', sql],
                                           env=env, cwd=ROOT, text=True).strip()
             assert out == result, f'Unexpected query result: {sql} => {out} (expected {result})'
-        print('PASS: PostgreSQL tables contain correct users, rooms, bids, sales and logs')
+        print('PASS: PostgreSQL tables contain correct users, rooms, bids and sales')
         check_room_ids(db_conn, env)
     finally:
         env.pop('PGOPTIONS', None)

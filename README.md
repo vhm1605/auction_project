@@ -27,6 +27,7 @@
 
 ```text
 auction_project/
+├── Makefile                # Biên dịch cả server và client
 ├── CMakeLists.txt
 ├── include/                 # Khai báo cấu trúc dữ liệu, giao thức, hàm hỗ trợ
 ├── src/                     # Server, mạng, lưu trữ, nhật ký
@@ -50,8 +51,7 @@ sudo apt update
 sudo apt install build-essential cmake libssl-dev libpq-dev postgresql postgresql-client python3
 git clone https://github.com/vhm1605/auction_project.git
 cd auction_project
-cmake -S . -B build
-cmake --build build -j
+make
 ```
 
 ## 5. Khởi tạo PostgreSQL
@@ -71,7 +71,7 @@ export DB_CONN_STR='host=127.0.0.1 port=5432 dbname=auction_db user=auction_user
 psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/schema.sql
 ```
 
-Schema gồm năm bảng: `users`, `rooms`, `items`, `bids`, `activity_logs`.
+Schema gồm bốn bảng: `users`, `rooms`, `items`, `bids`. Nhật ký hoạt động lưu riêng trong file `activity.log`.
 
 ## 6. Chạy ứng dụng
 
@@ -81,7 +81,7 @@ Terminal server:
 ./build/auction_server
 ```
 
-Server mặc định lắng nghe cổng 8080, ghi nhật ký vào `./auction_data/activity.log`.
+Server mặc định lắng nghe cổng 8080, ghi nối tiếp nhật ký vào `./auction_data/activity.log` theo bốn trường thời gian, hành động, username, chi tiết (phân cách bằng tab). Không ghi mật khẩu.
 
 Có thể chạy với tham số tùy chọn:
 

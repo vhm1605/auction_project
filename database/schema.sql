@@ -49,11 +49,3 @@ CREATE TABLE IF NOT EXISTS bids (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS bids_item_history ON bids(item_id, id);
-
-CREATE TABLE IF NOT EXISTS activity_logs (
-    id BIGSERIAL PRIMARY KEY,
-    action VARCHAR(40) NOT NULL,
-    username VARCHAR(24) NOT NULL,
-    detail VARCHAR(512) NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);

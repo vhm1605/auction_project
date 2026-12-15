@@ -25,7 +25,6 @@ public:
   bool save_notice(int item_id, int notifications, int64_t next_notice_ms);
   bool finish_item(int sold_id, const std::string& buyer, int64_t amount,
                    int room_id, int next_item_id, int notifications);
-  bool log_activity(const std::string& action, const std::string& username, const std::string& detail);
   const std::string& last_error() const { return last_error_; }
 
 private:

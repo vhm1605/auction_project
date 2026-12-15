@@ -250,7 +250,15 @@ def main():
                 server.kill(); out=server.communicate()[0]
             if server.returncode not in (-15,0): print('Server output:',out)
         logfile=(Path(temp)/'activity.log').read_text()
-        assert 'BID' in logfile and 'SOLD' in logfile and 'TestPass123' not in logfile and 'Test|Pass123' not in logfile
+        records = [line.split('\t', 3) for line in logfile.splitlines()]
+        assert all(len(row) == 4 for row in records)
+        actions = [row[1] for row in records]
+        assert actions.count('BID') == 4
+        assert sum(action.startswith('SOLD_') for action in actions) == 4
+        assert {'REGISTER', 'LOGIN', 'LOGOUT', 'DISCONNECT', 'CREATE_ROOM',
+                'JOIN_ROOM', 'LEAVE_ROOM', 'ADD_ITEM', 'WITHDRAW_ITEM',
+                'START_ITEM', 'NOTICE'}.issubset(actions)
+        assert 'TestPass123' not in logfile and 'Test|Pass123' not in logfile
         server=start(port,temp)
         try:
             user=Peer(port)

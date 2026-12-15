@@ -34,8 +34,7 @@ Server sử dụng I/O Multiplexing bằng `select()` và socket nonblocking. Cl
              +----------------------------------+
                          |               |
               PostgreSQL       activity.log
-        users/rooms/items/bids  (bản sao nhật ký)
-             /activity_logs
+        users/rooms/items/bids  (nhật ký hoạt động)
 ```
 
 Mỗi tài khoản chỉ có một phiên đăng nhập và chỉ được tham gia một phòng tại một thời điểm. `session_user()` dùng `find()` để tra tài khoản và kiểm tra socket có khớp với phiên đăng nhập hay không. Khi người dùng đăng xuất hoặc mất kết nối TCP, `end_session()` đưa người dùng ra khỏi phòng và giải phóng phiên.
@@ -108,7 +107,7 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
 | **Resource exhaustion** | Mỗi vòng `select()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
-| **Activity log** | bảng `activity_logs` trong PostgreSQL và file `activity.log` 0600; không ghi mật khẩu |
+| **Activity log** | file `activity.log` 0600, ghi nối tiếp theo thời gian; không ghi mật khẩu |
 
 Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi động lại. Người dùng phải kết nối, đăng nhập và vào phòng lại. Đồ án chưa hỗ trợ TLS, giới hạn số lần thử mật khẩu, chống phát lại thông điệp hay thanh toán.
 
@@ -143,7 +142,7 @@ Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi đ�
 7. Bob thử `BID 1 105000` rồi `BID 1 110000`. Cả phòng chỉ nhận thông báo cho lần tố giá hợp lệ.
 8. Carol gửi `BID 1 120000`. Sau 3 thông báo, Carol mua được món 1 và món 3 tự động lên đấu.
 9. Bob gửi `BUY_NOW 1` và nhận lỗi 409. Kiểm tra `LIST_ITEMS` thấy `ACTIVE=3`, sau đó gửi `BUY_NOW 3` để mua món 3.
-10. Kiểm tra PostgreSQL (`users`, `rooms`, `items`, `bids`, `activity_logs`) và `activity.log`; restart server và xem các phòng/vật phẩm vẫn còn.
+10. Kiểm tra PostgreSQL (`users`, `rooms`, `items`, `bids`) và `activity.log`; restart server và xem các phòng/vật phẩm vẫn còn.
 
 ## 7. Client và giao thức
 
@@ -153,11 +152,11 @@ Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận th�
 
 ## 8. Lưu trữ PostgreSQL
 
-- [schema.sql](database/schema.sql) tạo 5 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`.
+- [schema.sql](database/schema.sql) tạo 4 bảng. Chỉ mục duy nhất có điều kiện giới hạn mỗi phòng ở một vật phẩm `ACTIVE`.
 - Một tiến trình server quản lý trạng thái trong RAM. `src/persistence_pg.cpp` dùng `PQexecParams` để truyền tham số. Server chỉ cập nhật RAM khi thao tác ghi tương ứng thành công.
 - Mỗi lần tố giá, server cập nhật vật phẩm và ghi lịch sử giá trong cùng một giao dịch. Khi bán, server ghi kết quả và kích hoạt món kế tiếp theo FIFO trong một giao dịch khác. Sau khi PostgreSQL xác nhận, server mới thông báo cho phòng.
 - `load_state()` nạp lại tài khoản, phòng và vật phẩm. ID kế tiếp bằng ID lớn nhất cộng một. Server dùng mốc thời gian lưu trong `next_notice_ms` để khôi phục lịch thông báo, sau đó đo thời gian bằng `steady_clock`.
-- `logger.cpp` ghi cả `activity_logs` và `activity.log`. Nếu ghi nhật ký PostgreSQL thất bại, server báo lỗi qua `stderr` và vẫn thử ghi file.
+- `logger.cpp` chỉ ghi nối tiếp vào `activity.log`; mỗi dòng gồm thời gian, hành động, username và chi tiết, phân cách bằng tab. Nếu ghi file thất bại, server báo lỗi qua `stderr`. Lịch sử tố giá và kết quả đấu giá vẫn được lưu trong `bids` và `items`.
 
 ## 9. Kiểm thử
 
