@@ -227,7 +227,7 @@ class AuctionServer {
       if (!username.empty()) return error(fd, Code::AUTH_ERROR, "Session already authenticated");
       auto user = state_.users.find(v[1]);
       // Short circuit on invalid credentials; do not reveal which field failed.
-      if (user == state_.users.end() || !network::valid_password(v[2]) ||
+      if (user == state_.users.end() || !network::valid_username(v[1]) || !network::valid_password(v[2]) ||
           !persistence::password_matches(v[2], user->second.salt_hex, user->second.password_hash_hex))
         return error(fd, Code::AUTH_ERROR, "Invalid username or password");
       if (user->second.socket_fd >= 0) return error(fd, Code::AUTH_ERROR, "Account already logged in elsewhere");
@@ -389,7 +389,7 @@ class AuctionServer {
     if (n == 0) { c.closing = true; return; }
     if (n < 0) { c.drop = true; return; }
     for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
-      const auto ch = static_cast<unsigned char>(bytes[i]);
+      const char ch = bytes[i];
       const bool after_cr = !line.empty() && line.back() == '\r';
       if (ch == '\n') {
         if (after_cr) {
@@ -399,7 +399,7 @@ class AuctionServer {
           error(fd, Code::INVALID_REQUEST, "Invalid line ending");
         }
         line.clear();
-      } else if (after_cr || ch == 0x7f || (ch != '\r' && ch < 0x20)) {
+      } else if (after_cr) {
         error(fd, Code::INVALID_REQUEST, "Invalid message");
         c.closing = true;
       } else {

@@ -99,7 +99,7 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 
 | Nội dung | Cách phòng tránh trong code |
 |---|---|
-| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Username, password, tên phòng, tên vật phẩm và mô tả dài 1–1000 ký tự ASCII in được; username và password không chứa dấu cách. PostgreSQL lưu username và các trường văn bản với độ dài tối đa 1000 ký tự. |
+| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Username, password, tên phòng, tên vật phẩm và mô tả dài 1–1000 ký tự ASCII in được; username và password không chứa dấu cách. Client và server dùng chung quy tắc ASCII in được; server kiểm tra nội dung sau khi phân tích lệnh. PostgreSQL áp dụng cùng ràng buộc cho các trường văn bản được lưu. |
 | **Buffer overflow** | `std::string` tự mở rộng để ghép dòng; kiểm tra cú pháp và định dạng trường; không `strcpy`, không `gets`. Giả định bộ nhớ không cạn. |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra mức tăng bằng phép trừ trong miền giá hợp lệ |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, duyệt danh sách `pollfd` và dọn kết nối sau khi xử lý I/O |

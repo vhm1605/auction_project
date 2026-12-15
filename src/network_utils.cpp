@@ -22,13 +22,16 @@ bool send_all(int fd, const void* data, size_t length) {
   return true;
 }
 
-// Accept printable ASCII text.
-bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
-  if (s.empty() || s.size() > limit) return false;
-  for (unsigned char c : s) {
-    if (c < 0x20 || c > 0x7e || (!allow_spaces && c == ' ')) return false;
-  }
+// Accept only printable ASCII bytes.
+bool printable_ascii(const std::string& s) {
+  for (unsigned char c : s)
+    if (c < 0x20 || c > 0x7e) return false;
   return true;
+}
+
+bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
+  return !s.empty() && s.size() <= limit && printable_ascii(s) &&
+         (allow_spaces || s.find(' ') == std::string::npos);
 }
 
 bool valid_username(const std::string& s) {

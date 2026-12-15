@@ -33,7 +33,7 @@ ADD_ITEM "Laptop Pro" "Used 14\" screen" 100000 200000
 | `name` (vật phẩm) | 1–1000 ký tự | ASCII in được |
 | `description` | 1–1000 ký tự | ASCII in được |
 
-Server trả mã `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng hoặc thông tin vật phẩm không hợp lệ. Với thông tin đăng nhập sai, server trả `401 AUTH_ERROR "Invalid username or password"`. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
+Các trường văn bản chỉ chấp nhận byte ASCII in được (0x20–0x7E). Client kiểm tra ASCII trước khi gửi; server kiểm tra từng trường sau khi phân tích lệnh. Server trả `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng, thông tin vật phẩm hoặc giá trị số không hợp lệ; thông tin đăng nhập sai trả `401 AUTH_ERROR "Invalid username or password"`. Sai cú pháp hoặc tên lệnh trả `400 INVALID_REQUEST`. Các lỗi này không tự đóng kết nối; CR không đứng ngay trước LF là lỗi phân tách dòng và server đóng kết nối sau khi gửi lỗi. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
 
 ## Yêu cầu và phản hồi thành công
 
@@ -123,7 +123,7 @@ Server trả lỗi theo dạng `CODE MESSAGE "DESCRIPTION"`. Cột `DESCRIPTION`
 
 | Mã | Tên thông báo | `DESCRIPTION` | Ý nghĩa |
 |---|---|---|---|
-| 400 | INVALID_REQUEST | Invalid message | Thông điệp chứa ký tự điều khiển không hợp lệ hoặc CR sai vị trí. |
+| 400 | INVALID_REQUEST | Invalid message | CR không đứng ngay trước LF; server gửi lỗi rồi đóng kết nối. |
 | 400 | INVALID_REQUEST | Invalid line ending | Ký tự kết thúc dòng không hợp lệ. |
 | 400 | INVALID_REQUEST | Invalid command or argument count | Lệnh không hợp lệ hoặc sai số lượng tham số. |
 | 401 | AUTH_ERROR | Session already authenticated | Phiên hiện tại đã đăng nhập. |

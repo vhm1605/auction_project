@@ -138,6 +138,22 @@ def check_text_lengths(env):
     print('PASS: 1-1000 character text fields, long username foreign keys and restart persistence')
 
 
+def check_ascii_constraints(db_conn, env):
+    # Direct database writes must follow the same printable ASCII rules.
+    invalid_updates = [
+        "UPDATE users SET username=chr(127) WHERE username='alice'",
+        "UPDATE rooms SET name='Room' || chr(9) WHERE id=1",
+        "UPDATE rooms SET name='' WHERE id=1",
+        "UPDATE items SET name='Item' || chr(127) WHERE id=1",
+        "UPDATE items SET description='Text' || chr(233) WHERE id=1",
+    ]
+    for statement in invalid_updates:
+        pg("DO $$ BEGIN " + statement + "; "
+           "RAISE EXCEPTION 'invalid ASCII accepted'; "
+           "EXCEPTION WHEN check_violation THEN NULL; END $$", db_conn, env)
+    print('PASS: PostgreSQL rejects invalid ASCII text fields')
+
+
 def check_many_connections(env):
     # Both the test and server need enough descriptors for >1024 live sockets.
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -191,6 +207,7 @@ def suite(db_conn, many_connections=False):
         print('PASS: PostgreSQL tables contain correct users, rooms, bids and sales')
         check_room_ids(db_conn, env)
         check_text_lengths(env)
+        check_ascii_constraints(db_conn, env)
         if many_connections:
             check_many_connections(env)
     finally:

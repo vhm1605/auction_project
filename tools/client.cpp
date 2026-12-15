@@ -71,11 +71,10 @@ public:
       if (line.empty()) {
         collecting = false; command.clear(); print_menu(); return false;
       }
-      const std::string encoded = protocol::encode_field(line);
-      if (line.find('\r') != std::string::npos || line.find('\0') != std::string::npos) {
-        std::cout << "Invalid input. Retry or press Enter to cancel.\n"; prompt(); return false;
+      if (!network::printable_ascii(line)) {
+        std::cout << "Invalid input. Use printable ASCII or press Enter to cancel.\n"; prompt(); return false;
       }
-      command += ' '; command += encoded;
+      command += ' '; command += protocol::encode_field(line);
       if (++field < commands[choice].fields.size()) { prompt(); return false; }
       collecting = false;
     }
@@ -85,7 +84,8 @@ public:
 
 static bool parse_response(const std::string& line, std::vector<std::string>& fields) {
   int64_t numeric = 0;
-  if (!protocol::parse(line, fields) || fields.size() < 2 || fields[0].size() != 3 ||
+  if (!network::printable_ascii(line) || !protocol::parse(line, fields) ||
+      fields.size() < 2 || fields[0].size() != 3 ||
       !network::parse_positive(fields[0], numeric, 599) || numeric < 100) return false;
   const std::string_view name = protocol::message_name(static_cast<protocol::Code>(numeric));
   return name != "UNKNOWN_STATUS" && fields[1] == name;

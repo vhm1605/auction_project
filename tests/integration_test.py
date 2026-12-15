@@ -53,7 +53,8 @@ class Peer:
             idx = self.pending.find(b'\n')
             if idx >= 0:
                 assert idx > 0 and self.pending[idx-1] == 13, 'Missing CRLF'
-                msg = self.pending[:idx-1].decode('utf-8')
+                msg = self.pending[:idx-1].decode('ascii')
+                assert all(0x20 <= ord(ch) <= 0x7e for ch in msg), msg
                 assert len(msg) >= 3 and msg[:3].isdigit() and (len(msg) == 3 or msg[3] == ' '), msg
                 fields = wire_fields(msg)
                 assert len(fields) >= 2 and MESSAGE_NAMES.get(fields[0]) == fields[1], msg
@@ -152,7 +153,7 @@ def main():
             finally:
                 extra.close()
             assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
-            for name in ('""', 'r' * 1001):
+            for name in ('""', 'r' * 1001, '"Room\tA"', 'Room\x7f'):
                 assert alice.run(f'CREATE_ROOM {name}') == '422 INVALID_DATA "Invalid room name"'
             for cmd in ('CREATE_ROOM  Room', 'CREATE_ROOM Room '):
                 assert alice.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
@@ -168,7 +169,8 @@ def main():
             assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 110000') == '422 INVALID_DATA "Invalid price"'
             for name, description in (('""', 'New'), ('x' * 1001, 'New'),
-                                      ('Item', '""'), ('Item', 'x' * 1001)):
+                                      ('Item', '""'), ('Item', 'x' * 1001),
+                                      ('Item\x7f', 'New'), ('Item', '"New\ttext"')):
                 assert alice.run(f'ADD_ITEM {name} {description} 100000 200000') == '422 INVALID_DATA "Invalid item name or description"'
             item_fields = r'"Laptop Pro" "Used 14\" screen | case A\\B" 100000 200000'
             assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
@@ -273,9 +275,21 @@ def main():
             # Field validation is independent of total line length.
             assert intruder.run('REGISTER ' + 'x'*5000 + ' TestPass123') == '422 INVALID_DATA "Invalid account format"'
             assert intruder.run('HELP').startswith('200 OK HELP ')
-            # Invalid control characters are still rejected.
-            intruder.send_raw(b'HELP\x00\r\n')
-            assert intruder.expect('400 INVALID_REQUEST "Invalid message"')
+            # Field validation rejects nonprintable ASCII without disconnecting.
+            for byte in (0, 1, 9, 27, 31, 127, 128, 255):
+                invalid = bytes([byte])
+                intruder.send_raw(b'REGISTER a' + invalid + b'b pass\r\n')
+                assert intruder.get() == '422 INVALID_DATA "Invalid account format"'
+                intruder.send_raw(b'REGISTER unused p' + invalid + b'\r\n')
+                assert intruder.get() == '422 INVALID_DATA "Invalid account format"'
+                intruder.send_raw(b'LOGIN alice TestPass123' + invalid + b'\r\n')
+                assert intruder.get() == '401 AUTH_ERROR "Invalid username or password"'
+            intruder.send_raw(b'HELP\x00\r\nHELP\r\n')
+            assert intruder.get() == '400 INVALID_REQUEST "Invalid command or argument count"'
+            assert intruder.get().startswith('200 OK HELP ')
+            # CR must still be followed immediately by LF.
+            intruder.send_raw(b'HELP\rA\n')
+            assert intruder.get() == '400 INVALID_REQUEST "Invalid message"'
             assert intruder.socket.recv(1) == b''
             intruder.close()
             # A peer can stop sending without EXIT and still receive all queued replies.

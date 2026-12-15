@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS rooms (
     id INTEGER PRIMARY KEY CHECK (id > 0),
-    name VARCHAR(1000) NOT NULL CHECK (char_length(name) >= 1),
+    name VARCHAR(1000) NOT NULL CHECK (name COLLATE "C" ~ '^[ -~]+$'),
     owner VARCHAR(1000) NOT NULL REFERENCES users(username),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS rooms (
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY CHECK (id > 0),
     room_id INTEGER NOT NULL REFERENCES rooms(id),
-    name VARCHAR(1000) NOT NULL CHECK (char_length(name) >= 1),
-    description VARCHAR(1000) NOT NULL CHECK (char_length(description) >= 1),
+    name VARCHAR(1000) NOT NULL CHECK (name COLLATE "C" ~ '^[ -~]+$'),
+    description VARCHAR(1000) NOT NULL CHECK (description COLLATE "C" ~ '^[ -~]+$'),
     seller VARCHAR(1000) NOT NULL REFERENCES users(username),
     start_price BIGINT NOT NULL CHECK (start_price > 0),
     buy_now_price BIGINT NOT NULL CHECK (buy_now_price - start_price > 10000),
