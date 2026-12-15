@@ -1,6 +1,6 @@
 # Auction TCP
 
-Ứng dụng đấu giá trực tuyến theo mô hình client–server. Nhiều người dùng có thể kết nối đồng thời, tạo và tham gia phòng đấu giá, thêm vật phẩm, tố giá và mua ngay. Server lưu tài khoản, phòng, vật phẩm, lịch sử tố giá và nhật ký hoạt động trong PostgreSQL.
+Ứng dụng đấu giá trực tuyến theo mô hình client–server. Nhiều người dùng có thể kết nối đồng thời, tạo và tham gia phòng đấu giá, thêm vật phẩm, tố giá và mua ngay. Server lưu tài khoản, phòng, vật phẩm và lịch sử tố giá trong PostgreSQL; nhật ký hoạt động ghi vào file activity.log.
 
 ## 1. Kiến trúc và công nghệ
 
@@ -17,7 +17,7 @@
 - Chủ phòng thêm vật phẩm, rút vật phẩm đang chờ.
 - Vật phẩm tự động lên đấu giá theo FIFO; mỗi phòng có tối đa một vật phẩm đang đấu.
 - Tố giá và mua ngay theo ID vật phẩm. Người bán không được tự tố giá hoặc mua vật phẩm của mình.
-- Mức tăng giá tối thiểu 10.000 đồng; giá tố phải thấp hơn giá mua ngay.
+- Mức tăng giá tối thiểu 10.000 đồng, không lấy giá mua ngay làm trần giá tố. Giá mua ngay cố định, không thấp hơn giá khởi điểm. BUY_NOW áp dụng cho vật phẩm ACTIVE, kể cả khi đã có BID.
 - Sau lần tố giá hợp lệ cuối cùng, server gửi thông báo ở giây 180, 210 và 240; kết thúc đấu giá ở thông báo thứ ba. Một lần tố giá hợp lệ mới đặt lại bộ đếm. Khi chưa có người tố giá, vật phẩm tiếp tục chờ.
 - Gửi sự kiện đến thành viên trong phòng; khôi phục trạng thái đấu giá sau khi khởi động lại.
 

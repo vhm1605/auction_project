@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS items (
     description VARCHAR(240) NOT NULL,
     seller VARCHAR(24) NOT NULL REFERENCES users(username),
     start_price BIGINT NOT NULL CHECK (start_price > 0),
-    buy_now_price BIGINT NOT NULL CHECK (buy_now_price >= start_price + 10000),
+    buy_now_price BIGINT NOT NULL CHECK (buy_now_price >= start_price),
     highest_price BIGINT NOT NULL CHECK (highest_price >= start_price),
     highest_bidder VARCHAR(24) REFERENCES users(username),
     buyer VARCHAR(24) REFERENCES users(username),

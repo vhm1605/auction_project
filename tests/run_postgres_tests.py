@@ -73,7 +73,7 @@ def check_room_ids(db_conn, env):
         assert peer.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 251 ACTIVE=')
         rows = [peer.get() for _ in range(251)]
         assert all(row.startswith('202 ITEM_DATA LIST_ITEMS ') for row in rows)
-        assert rows[0].endswith(' ACTIVE Watch New 50000 90000 50000 NONE NONE')
+        assert rows[0].endswith(' ACTIVE Watch New 50000 90000 50000 - - 0')
         assert rows[-1].startswith('202 ITEM_DATA LIST_ITEMS 1000249 QUEUED ')
         assert sum(len(row) + 2 for row in rows) > 64 * 1024
         assert peer.run('ADD_ITEM LargeId New 50000 90000') == '200 OK ADD_ITEM 1000250'

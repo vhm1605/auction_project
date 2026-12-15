@@ -93,7 +93,7 @@ Server không đặt hạn mức riêng cho số phòng, vật phẩm hay tài k
 
 Server kiểm tra ID trong `BID item_id amount` và `BUY_NOW item_id` với vật phẩm đang đấu trong phòng trước khi ghi giao dịch. Nếu Carol và Bob cùng gửi `BUY_NOW 4`, lệnh xử lý trước sẽ mua món 4. Khi món 5 đã lên đấu, lệnh còn lại nhận `409 INVALID_STATE "Active item changed"`. Lệnh `BID 4 110000` đến muộn cũng bị từ chối. Món 5 giữ nguyên giá và chưa có người mua.
 
-Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử lý lần lượt. Giá sau phải cao hơn giá hiện tại ít nhất 10.000 đồng và thấp hơn giá mua ngay.
+Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử lý lần lượt. Giá sau phải cao hơn giá hiện tại ít nhất 10.000 đồng; giá mua ngay không phải trần giá tố. Giá mua ngay cố định, không thấp hơn giá khởi điểm, áp dụng cho vật phẩm ACTIVE kể cả khi đã có BID cao hơn. Đây là quy ước cho phần đề không quy định rõ. Timer của phòng được kiểm tra trước khi xử lý BID/BUY_NOW.
 
 ## 4. Yêu cầu secure coding
 
@@ -101,7 +101,7 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 |---|---|
 | **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được. |
 | **Buffer overflow** | `std::string` tự mở rộng để ghép dòng; kiểm tra cú pháp và định dạng trường; không `strcpy`, không `gets`. Giả định bộ nhớ không cạn. |
-| **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra trước khi +10000 |
+| **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra mức tăng bằng phép trừ trong miền giá hợp lệ |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, duyệt danh sách `pollfd` và dọn kết nối sau khi xử lý I/O |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |

@@ -127,8 +127,8 @@ bool PostgresPersistence::load_table(data::State& state, const char* sql, Table 
       if (room_it==state.rooms.end() ||
           !network::valid_text(get(2),80) || !network::valid_text(get(3),240) ||
           !state.users.count(get(4)) || (!get(8).empty() && !state.users.count(get(8))) ||
-          (!get(9).empty() && !state.users.count(get(9))) || start>network::MAX_PRICE-network::MIN_INCREMENT ||
-          buy<start+network::MIN_INCREMENT || highest<start) return false;
+          (!get(9).empty() && !state.users.count(get(9))) ||
+          buy<start || highest<start) return false;
       data::Item item; item.id=static_cast<int>(id); item.name=get(2); item.description=get(3);
       item.seller=get(4); item.start_price=start; item.buy_now_price=buy; item.highest_price=highest;
       item.highest_bidder=get(8); item.buyer=get(9); item.final_price=final;
@@ -194,7 +194,7 @@ bool PostgresPersistence::activate_item(int room_id,int item_id) {
 bool PostgresPersistence::save_bid(int item_id,const std::string& bidder,int64_t amount,int64_t deadline) {
   return transaction({
     {"UPDATE items SET highest_price=$2,highest_bidder=$3,notifications=0,next_notice_ms=$4 "
-     "WHERE id=$1 AND status='ACTIVE' AND highest_price<=$2-10000 AND buy_now_price>$2",
+     "WHERE id=$1 AND status='ACTIVE' AND highest_price<=$2-10000",
      {num(item_id),num(amount),bidder,num(deadline)}},
     {"INSERT INTO bids(item_id,bidder,amount) VALUES($1,$2,$3)",{num(item_id),bidder,num(amount)}}
   });

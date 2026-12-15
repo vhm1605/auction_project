@@ -137,7 +137,7 @@ class AuctionServer {
   }
 
   bool finish_item(data::Room& room, data::Item& item, const std::string& buyer,
-                   const std::string& mode) {
+                   const std::string& mode, int requester_fd = -1) {
     auto* next = first_queued(room);
     const bool timed = mode == "BID";
     const auto amount = timed ? item.highest_price : item.buy_now_price;
@@ -152,6 +152,8 @@ class AuctionServer {
     item.notifications = saved_notices;
     const auto sold_id = to_string(item.id);
     room.active_id = 0;
+    if (requester_fd >= 0)
+      queue(requester_fd, Code::OK, {"BUY_NOW", sold_id, to_string(amount)});
     if (timed) announce_notice(room, item);
     broadcast(room, Code::ITEM_SOLD,
               {to_string(room.id), sold_id, buyer, to_string(amount), mode});
@@ -167,26 +169,26 @@ class AuctionServer {
                SysClock::now().time_since_epoch()).count() + static_cast<int64_t>(seconds) * 1000;
   }
 
-  void check_timers() {
-    Clock::time_point now = Clock::now();
-    for (auto& kv : state_.rooms) {
-      data::Room& room = kv.second;
-      if (!start_next(room) || !room.active_id) continue;
-      auto* item = find_item(room, room.active_id);
-      if (!item || item->status != data::Status::ACTIVE || item->highest_bidder.empty() ||
-          now < item->next_notification) continue;
-      const int count = item->notifications + 1;
-      if (count == 3) {
-        // Commit the sale before announcing the last notice and the winner.
-        finish_item(room, *item, item->highest_bidder, "BID");
-      } else if (db_.save_notice(item->id, count, deadline_ms(notice_gap_))) {
-        item->notifications = count;
-        item->next_notification = now + std::chrono::seconds(notice_gap_);
-        announce_notice(room, *item);
-      } else {
-        std::cerr << "Database notice failed: " << db_.last_error() << '\n';
-      }
+  void check_room_timer(data::Room& room) {
+    if (!start_next(room) || !room.active_id) return;
+    auto* item = find_item(room, room.active_id);
+    const auto now = Clock::now();
+    if (!item || item->status != data::Status::ACTIVE || item->highest_bidder.empty() ||
+        now < item->next_notification) return;
+    const int count = item->notifications + 1;
+    if (count == 3) {
+      finish_item(room, *item, item->highest_bidder, "BID");
+    } else if (db_.save_notice(item->id, count, deadline_ms(notice_gap_))) {
+      item->notifications = count;
+      item->next_notification = Clock::now() + std::chrono::seconds(notice_gap_);
+      announce_notice(room, *item);
+    } else {
+      std::cerr << "Database notice failed: " << db_.last_error() << '\n';
     }
+  }
+
+  void check_timers() {
+    for (auto& kv : state_.rooms) check_room_timer(kv.second);
   }
 
   void command(int fd, data::Client& client) {
@@ -302,8 +304,7 @@ class AuctionServer {
         return error(fd, Code::INVALID_DATA, "Invalid item name or description");
       int64_t start = 0, buy = 0;
       if (!network::parse_positive(v[3], start) || !network::parse_positive(v[4], buy) ||
-          start > network::MAX_PRICE - network::MIN_INCREMENT ||
-          buy < start + network::MIN_INCREMENT) return error(fd, Code::INVALID_DATA, "Invalid price");
+          buy < start) return error(fd, Code::INVALID_DATA, "Invalid price");
       const int id = state_.next_item_id;
       data::Item item;
       item.id = id;
@@ -328,7 +329,8 @@ class AuctionServer {
         queue(fd, protocol::Code::ITEM_DATA,
               {"LIST_ITEMS", std::to_string(item.id), status_name(item.status), item.name, item.description,
                std::to_string(item.start_price), std::to_string(item.buy_now_price), std::to_string(item.highest_price),
-               item.highest_bidder.empty() ? "NONE" : item.highest_bidder, item.buyer.empty() ? "NONE" : item.buyer});
+               item.highest_bidder.empty() ? "-" : item.highest_bidder,
+               item.buyer.empty() ? "-" : item.buyer, to_string(item.final_price)});
       return;
     }
     if (action == "WITHDRAW_ITEM" && room.owner != username)
@@ -348,6 +350,8 @@ class AuctionServer {
       return;
     }
 
+    // Settle a due auction before processing new auction actions.
+    check_room_timer(room);
     // Neither BID nor BUY_NOW may apply to a different item after a sale.
     auto* item = room.active_id ? find_item(room, room.active_id) : nullptr;
     if (!item || item->status != data::Status::ACTIVE) return error(fd, Code::INVALID_STATE, "No active item");
@@ -358,8 +362,7 @@ class AuctionServer {
     if (action == "BID") {
       int64_t amount;
       if (!network::parse_positive(v[2], amount) ||
-          amount - item->highest_price < network::MIN_INCREMENT ||
-          amount >= item->buy_now_price) return error(fd, Code::INVALID_DATA, "Invalid bid amount");
+          amount - item->highest_price < network::MIN_INCREMENT) return error(fd, Code::INVALID_DATA, "Invalid bid amount");
       if (!db_.save_bid(item->id, username, amount, deadline_ms(bid_timeout_))) return storage_error(fd);
       item->highest_price = amount;
       item->highest_bidder = username;
@@ -371,8 +374,7 @@ class AuctionServer {
       logger::log_activity(directory_, "BID", username, to_string(item->id) + " amount=" + to_string(amount));
       return;
     }
-    if (!finish_item(room, *item, username, "BUY_NOW")) return storage_error(fd);
-    queue(fd, Code::OK, {action, to_string(item->id), to_string(item->buy_now_price)});
+    if (!finish_item(room, *item, username, "BUY_NOW", fd)) return storage_error(fd);
   }
 
   void receive_from(int fd, data::Client& c) {

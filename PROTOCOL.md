@@ -64,6 +64,30 @@ Nếu người khác đã mua vật phẩm số 4 và phòng đã chuyển sang 
 
 Khi phòng chưa có vật phẩm đang đấu giá (`ACTIVE=0`), server trả về `409 INVALID_STATE "No active item"`. Hãy dùng `LIST_ITEMS` để kiểm tra trước khi chọn vật phẩm khác.
 
+### Quyền, giá và thời gian đấu giá
+
+- REGISTER và LOGIN yêu cầu chưa đăng nhập; HELP và EXIT dùng được ở mọi trạng thái. Các lệnh khác yêu cầu đăng nhập.
+- Mỗi người chỉ tham gia một phòng tại một thời điểm. CREATE_ROOM tự động đưa chủ phòng vào phòng mới; muốn tạo hoặc tham gia phòng khác phải rời phòng hiện tại. LIST_ROOMS không yêu cầu đã vào phòng.
+- ADD_ITEM và WITHDRAW_ITEM chỉ dành cho chủ phòng; WITHDRAW_ITEM chỉ áp dụng cho vật phẩm QUEUED. LIST_ITEMS, BID và BUY_NOW yêu cầu là thành viên phòng; người bán không được tự tố giá hoặc mua vật phẩm của mình.
+- Vật phẩm tự động lên đấu theo FIFO, tối đa một vật phẩm ACTIVE mỗi phòng. Sau khi bán, kích hoạt vật phẩm QUEUED đầu tiên; nếu không còn thì phát QUEUE_EMPTY.
+- Giá khởi điểm và giá mua ngay là số nguyên dương, tối đa 9.000.000.000.000.000 đồng; giá mua ngay không thấp hơn giá khởi điểm. BID hợp lệ khi cao hơn giá hiện tại ít nhất 10.000 đồng, không bị chặn bởi giá mua ngay.
+- BUY_NOW mua trực tiếp vật phẩm ACTIVE với giá mua ngay niêm yết, không cần có BID trước đó, kể cả khi đã có BID cao hơn. Phạm vi ACTIVE, quan hệ giữa hai giá niêm yết và cấm tự mua/tố là quy ước triển khai cho những điểm đề không nói rõ.
+- Sau BID hợp lệ cuối cùng, server gửi CLOSING_NOTICE tại các mốc mục tiêu 180, 210 và 240 giây; sau thông báo thứ ba, người tố cao nhất được mua. BID hợp lệ mới trước khi phiên kết thúc đặt lại bộ đếm. Khi chưa có BID, không tự kết thúc.
+
+### Thứ tự phản hồi và sự kiện
+
+Phản hồi 200 được xếp trước sự kiện do chính lệnh đó sinh ra cho client gửi lệnh. Sự kiện độc lập (do timer hoặc client khác) có thể đến trước phản hồi.
+
+| Tình huống | Thứ tự thông điệp |
+|---|---|
+| JOIN_ROOM | 200, 111 JOIN |
+| LEAVE_ROOM / LOGOUT / EXIT | 200 cho người thực hiện; 111 LEAVE cho các thành viên còn lại |
+| ADD_ITEM | 200, 113 ADD, 110 nếu phòng bắt đầu đấu |
+| WITHDRAW_ITEM | 200, 113 WITHDRAW |
+| BID | 200, 120 |
+| BUY_NOW | 200, 130, sau đó 110 hoặc 131 |
+| Kết thúc theo thời gian | 121 lần 3, 130, sau đó 110 hoặc 131 |
+
 ### ID phòng và vật phẩm
 
 ID phòng và vật phẩm là số nguyên dương 32-bit (`INTEGER`). Không đặt hạn mức số lượng tài khoản, phòng hay vật phẩm; giả định không cạn miền ID. Hàng đợi gửi không có trần dung lượng. Không đặt hạn mức số kết nối ở tầng ứng dụng; giới hạn thực tế phụ thuộc hệ điều hành. Giữ quy tắc định dạng thông điệp.
@@ -84,8 +108,10 @@ Với `LIST_ROOMS`, server đưa các phòng hiện có vào hàng đợi gửi 
 | Hàng đợi trống | `131 QUEUE_EMPTY room_id` |
 | Lệnh thành công | `200 OK COMMAND [fields...]` |
 | Thông tin một phòng | `201 ROOM_DATA LIST_ROOMS room_id room_name owner member_count` |
-| Thông tin một vật phẩm | `202 ITEM_DATA LIST_ITEMS item_id status name description start_price buy_now_price highest_price highest_bidder buyer` |
+| Thông tin một vật phẩm | `202 ITEM_DATA LIST_ITEMS item_id status name description start_price buy_now_price highest_price highest_bidder buyer final_price` |
 
+- Trong `ITEM_DATA`, `highest_bidder` và `buyer` dùng `-` khi chưa có; `final_price` bằng 0 nếu chưa bán, và là giá bán thực tế nếu SOLD. `highest_price` vẫn là giá tố cao nhất hoặc giá khởi điểm nếu chưa có BID.
+- Trong `CLOSING_NOTICE`, `notice_count` có dạng `1/3`, `2/3`, `3/3`.
 - Trong `MEMBER_EVENT`, server gửi `JOIN` khi thành viên vào phòng hoặc `LEAVE` khi thành viên rời phòng.
 - Trong `ITEM_EVENT`, server gửi `ADD` khi thêm vật phẩm hoặc `WITHDRAW` khi rút vật phẩm. Trường `name` chỉ xuất hiện với `ADD`.
 - Trong `ITEM_SOLD`, trường `mode` nhận giá trị `BID` nếu bán theo giá tố cao nhất hoặc `BUY_NOW` nếu người mua chọn mua ngay.

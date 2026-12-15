@@ -140,12 +140,12 @@ def main():
             item_fields = r'"Laptop Pro" "Used 14\" screen | case A\\B" 100000 200000'
             assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
             assert alice.expect('110 ITEM_STARTED 1 1 ') == '110 ITEM_STARTED 1 1 ' + item_fields
-            assert alice.run('ADD_ITEM Phone New 50000 90000').startswith('200 OK ADD_ITEM 2')
+            assert alice.run('ADD_ITEM Phone New 50000 50000').startswith('200 OK ADD_ITEM 2')
             assert alice.run('WITHDRAW_ITEM 2') == '200 OK WITHDRAW_ITEM 2'
             assert bob.expect('113 ITEM_EVENT 1 ADD 1 ') == '113 ITEM_EVENT 1 ADD 1 "Laptop Pro"'
             assert bob.expect('113 ITEM_EVENT 1 WITHDRAW 2')
             assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 2 ACTIVE=1'
-            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 ACTIVE ' + item_fields + ' 100000 NONE NONE'
+            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 ACTIVE ' + item_fields + ' 100000 - - 0'
             assert bob.get().startswith('202 ITEM_DATA LIST_ITEMS 2 WITHDRAWN ')
             assert alice.run('ADD_ITEM Mouse USB 10000 50000').startswith('200 OK ADD_ITEM 3')
             assert alice.run('WITHDRAW_ITEM 1',('4', '5')) == '409 INVALID_STATE "Item is not queued"'
@@ -171,20 +171,27 @@ def main():
             assert alice.get() == '130 ITEM_SOLD 1 1 carol 120000 BID'
             assert alice.get() == '110 ITEM_STARTED 1 3 Mouse USB 10000 50000'
             assert bob.run('BUY_NOW 1') == '409 INVALID_STATE "Active item changed"'
-            assert bob.run('BUY_NOW 3') == '200 OK BUY_NOW 3 50000'
+            bob.send('BUY_NOW 3')
+            assert bob.get() == '200 OK BUY_NOW 3 50000'
+            assert bob.get() == '130 ITEM_SOLD 1 3 bob 50000 BUY_NOW'
+            assert bob.get() == '131 QUEUE_EMPTY 1'
             assert alice.get() == '130 ITEM_SOLD 1 3 bob 50000 BUY_NOW'
             assert alice.get() == '131 QUEUE_EMPTY 1'
             assert bob.run('BID 3 15000') == '409 INVALID_STATE "No active item"'
             assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "No active item"'
-            assert bob.run('LIST_ITEMS').startswith('200 OK LIST_ITEMS 3 ACTIVE=0')
+            assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=0'
+            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 SOLD ' + item_fields + ' 120000 carol carol 120000'
+            assert bob.get().endswith('50000 50000 50000 - - 0')
+            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 3 SOLD Mouse USB 10000 50000 10000 - bob 50000'
             assert alice.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert alice.run('CREATE_ROOM "New room"') == '200 OK CREATE_ROOM 3 "New room"'
-            assert alice.run('ADD_ITEM ResetTest Monitor 100000 250000') == '200 OK ADD_ITEM 4'
+            assert alice.run('ADD_ITEM ResetTest Monitor 100000 110000') == '200 OK ADD_ITEM 4'
             assert alice.expect('110 ITEM_STARTED 3 4 ')
             assert bob.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert bob.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert carol.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
             assert carol.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
+            # Equal and higher bids than the buy-now price remain valid.
             assert bob.run('BID 4 110000') == '200 OK BID 4 110000'
             assert alice.expect('121 CLOSING_NOTICE 3 4 1/3', timeout=3)
             assert carol.run('BID 4 120000') == '200 OK BID 4 120000'
@@ -210,7 +217,7 @@ def main():
             assert alice.expect('110 ITEM_STARTED 3 6 ')
             assert bob.run('BID 5 60000') == '409 INVALID_STATE "Active item changed"'
             assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
-            assert bob.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 NONE NONE')
+            assert bob.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 - - 0')
             assert alice.run('LOGOUT') == '200 OK LOGOUT'
             assert bob.expect('111 MEMBER_EVENT 3 LEAVE alice')
             assert alice.run('LIST_ROOMS') == '401 AUTH_ERROR "Log in first"'
@@ -274,8 +281,8 @@ def main():
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
             assert user.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert user.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
-            assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 250000 120000 carol carol')
-            assert user.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 NONE NONE')
+            assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 110000 120000 carol carol 120000')
+            assert user.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 - - 0')
             assert user.run('EXIT') == '200 OK EXIT'
             user.close()
         finally:
