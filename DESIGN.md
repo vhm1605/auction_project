@@ -8,9 +8,9 @@
 | Lec02 - Internet Protocol and Services | TCP/UDP, ứng dụng mạng, giao thức ứng dụng | app sử dụng TCP reliable byte stream, định nghĩa request/reply/event |
 | Lec03 - Socket API Introduction | stream sockets, `sockaddr_in`, socket address | `AF_INET`, `SOCK_STREAM`, `htons()`, `inet_pton()` |
 | Lec04 - Elementary Sockets | `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, thiết kế protocol | server/client TCP theo đúng chuỗi API; protocol text line |
-| Lec05 - Concurrent TCP Server | blocking/nonblocking, concurrent server, thread per client | server hỗ trợ đồng thời nhưng dùng `select`, thay vì mỗi client một thread |
+| Lec05 - Concurrent TCP Server | blocking/nonblocking, concurrent server, thread per client | server phục vụ đồng thời nhiều client bằng một vòng lặp `poll()` đơn luồng, không tạo thread riêng cho từng client |
 | Lec06 - I/O Multiplexing Server | `poll()`, `pollfd`, `events`, `revents`, `POLLIN`, `POLLOUT` | theo dõi listening socket và nhiều client; lắng nghe cả sự kiện writable |
-| Lec07 - Advanced I/O | nonblocking I/O, `fcntl`, `EAGAIN` | socket nonblocking; không bị kẹt khi một client không nhận dữ liệu |
+| Lec07 - Advanced I/O | nonblocking I/O, `fcntl`, `EAGAIN` | listening socket và các socket client phía server dùng nonblocking I/O; `send_to()` giữ tiến độ gửi khi gặp `EAGAIN`/`EWOULDBLOCK` |
 | Lec08 - Broadcasting & Multicasting | phân biệt broadcast UDP so với TCP | **không dùng UDP `SO_BROADCAST` cho phiên đấu TCP**; thay bằng application-level fan-out đến thành viên trong phòng |
 
 Server sử dụng I/O Multiplexing bằng `poll()` và socket nonblocking. Client chạy trên terminal. PostgreSQL lưu dữ liệu bền vững; OpenSSL PBKDF2 và `RAND_bytes` bảo vệ mật khẩu lưu trữ.
@@ -99,13 +99,13 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 
 | Nội dung | Cách phòng tránh trong code |
 |---|---|
-| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được. |
+| **Text-oriented protocol** | Mỗi lệnh kết thúc bằng CRLF. Các trường cách nhau bằng dấu cách. Tên phòng và thông tin vật phẩm dùng ký tự ASCII in được. Username dài 3–24 ký tự ASCII in được, không chứa dấu cách; PostgreSQL áp dụng cùng ràng buộc. |
 | **Buffer overflow** | `std::string` tự mở rộng để ghép dòng; kiểm tra cú pháp và định dạng trường; không `strcpy`, không `gets`. Giả định bộ nhớ không cạn. |
 | **Integer overflow** | Parse chữ số từng ký tự, kiểm tra trước nhân 10 và cộng; dùng `int64_t` cho giá; mọi giá <= 9e15; kiểm tra mức tăng bằng phép trừ trong miền giá hợp lệ |
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, duyệt danh sách `pollfd` và dọn kết nối sau khi xử lý I/O |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | Mỗi vòng `poll()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn; hệ điều hành vẫn có giới hạn file descriptor. |
+| **Lập lịch I/O và giả định tài nguyên** | Mỗi vòng `poll()` gọi `accept()` tối đa một lần, `recv()` và `send()` tối đa một lần trên mỗi socket sẵn sàng tương ứng. Đây là cách lập lịch I/O, không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn; hệ điều hành vẫn có giới hạn file descriptor. Các thao tác PostgreSQL và xử lý khác vẫn chạy đồng bộ. |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | file `activity.log` 0600, ghi nối tiếp theo thời gian; không ghi mật khẩu |
 
@@ -146,7 +146,7 @@ Server khôi phục trạng thái đấu giá từ PostgreSQL sau khi khởi đ�
 
 ## 7. Client và giao thức
 
-Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `poll()` ngay cả khi người dùng đang nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
+Client C++ dùng menu đánh số, tự mã hóa từng trường và nhận thông báo qua `poll()` ngay cả khi người dùng đang nhập. Client dùng blocking socket, đặt `SO_SNDTIMEO` 3 giây và gọi `send_all()` để gửi đủ lệnh hoặc báo lỗi. Server dùng nonblocking socket, `poll()` với timeout 100 ms và `send_to()` để gửi một phần dữ liệu mỗi lượt, lưu `output_offset` trong `Client` để gửi tiếp khi có `POLLOUT`. Nhấn Enter trên trường rỗng để hủy nhập. Ví dụ, nhập tên phòng `Equipment auction` sẽ tạo lệnh `CREATE_ROOM "Equipment auction"`.
 
 `include/protocol.h` định nghĩa 14 lệnh, 18 mã phản hồi và cách xử lý dấu nháy. Server kiểm tra cú pháp và số trường trong `command()` trước khi xử lý tài khoản, phòng (`room_command()`) và vật phẩm (`item_command()`). Client kiểm tra mã và tên thông báo theo [đặc tả giao thức](PROTOCOL.md).
 

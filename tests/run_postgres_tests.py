@@ -131,7 +131,7 @@ def suite(db_conn, many_connections=False):
         run([sys.executable, 'tests/integration_test.py'], env)
         # Verify database persistence independently of the server's responses.
         for sql, result in [
-            ("SELECT count(*) FROM users", '4'),
+            ("SELECT count(*) FROM users", '7'),
             ("SELECT count(*) FROM rooms", '3'),
             ("SELECT count(*) FROM bids", '4'),
             ("SELECT count(*) FROM items WHERE status='SOLD'", '4'),

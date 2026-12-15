@@ -68,13 +68,12 @@ public:
       collecting = !commands[choice].fields.empty();
       if (collecting) { prompt(); return false; }
     } else {
-      if (line == "/cancel") {
+      if (line.empty()) {
         collecting = false; command.clear(); print_menu(); return false;
       }
       const std::string encoded = protocol::encode_field(line);
-      if (line.empty() ||
-          line.find('\r') != std::string::npos || line.find('\0') != std::string::npos) {
-        std::cout << "Invalid input. Retry or enter /cancel.\n"; prompt(); return false;
+      if (line.find('\r') != std::string::npos || line.find('\0') != std::string::npos) {
+        std::cout << "Invalid input. Retry or press Enter to cancel.\n"; prompt(); return false;
       }
       command += ' '; command += encoded;
       if (++field < commands[choice].fields.size()) { prompt(); return false; }
@@ -113,7 +112,7 @@ int main(int argc, char* argv[]) {
   timeval send_timeout{3, 0};
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
   std::cout << "Connected to " << host << ':' << port_num << "\n";
-  std::cout << "Enter /cancel to cancel current input.\n";
+  std::cout << "Press Enter on an empty field to cancel current input.\n";
   MenuInput menu;
   print_menu();
   std::string keyboard, incoming;

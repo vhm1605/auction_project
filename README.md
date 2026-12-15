@@ -95,7 +95,7 @@ Terminal client (mở nhiều terminal để thử nhiều người dùng):
 ./build/auction_client 127.0.0.1 8080
 ```
 
-Sử dụng menu để đăng ký, đăng nhập và tham gia đấu giá. Khi nhập dữ liệu, dùng `/cancel` để hủy thao tác đang nhập.
+Sử dụng menu để đăng ký, đăng nhập và tham gia đấu giá. Username dài 3–24 ký tự ASCII in được, không chứa dấu cách. Khi nhập dữ liệu, nhấn Enter trên trường rỗng để hủy thao tác đang nhập.
 
 Để demo nhanh thời gian kết thúc đấu giá, có thể chạy server với `--bid-timeout 3 --notice-gap 2`.
 

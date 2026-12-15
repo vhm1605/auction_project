@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Network-level tests: fragmentation, authorization, integer limits, auction timers."""
 import os
-import shlex
+import re
 import socket
 import subprocess
 import tempfile
@@ -13,6 +13,23 @@ MESSAGE_NAMES = {'100': 'CONNECTED', '110': 'ITEM_STARTED', '111': 'MEMBER_EVENT
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get('AUCTION_SERVER_BIN', str(ROOT / 'build' / 'auction_server')))
+
+# Match the auction wire grammar, not shell quoting (apostrophes are ordinary text).
+WIRE_FIELD = r'"(?:[^"\\]|\\["\\])*"|[^ "\\]+'
+
+def wire_fields(line):
+    assert re.fullmatch(f'(?:{WIRE_FIELD})(?: (?:{WIRE_FIELD}))*', line), line
+    return [re.sub(r'\\(["\\])', r'\1', field[1:-1]) if field.startswith('"') else field
+            for field in re.findall(WIRE_FIELD, line)]
+
+def wire_field(value):
+    if value and not any(ch in value for ch in ' "\\'):
+        return value
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+SPECIAL_USER = """carol'@|"\\"""
+SPECIAL_WIRE = wire_field(SPECIAL_USER)
+EXTRA_USERS = ('/cancel', '@.-', 'x' * 24)
 
 class Peer:
     def __init__(self, port):
@@ -35,7 +52,7 @@ class Peer:
                 assert idx > 0 and self.pending[idx-1] == 13, 'Missing CRLF'
                 msg = self.pending[:idx-1].decode('utf-8')
                 assert len(msg) >= 3 and msg[:3].isdigit() and (len(msg) == 3 or msg[3] == ' '), msg
-                fields = shlex.split(msg)
+                fields = wire_fields(msg)
                 assert len(fields) >= 2 and MESSAGE_NAMES.get(fields[0]) == fields[1], msg
                 if int(fields[0]) >= 400:
                     assert len(fields) == 3 and fields[2], msg
@@ -104,7 +121,7 @@ def main():
                         'LIST_ITEMS extra', 'WITHDRAW_ITEM', 'BID 1', 'BUY_NOW', 'HELP extra', 'EXIT extra'):
                 alice.send(cmd)
                 assert alice.get() == '400 INVALID_REQUEST "Invalid command or argument count"', cmd
-            for username in ('ab', 'a' * 25):
+            for username in ('ab', 'a' * 25, '"a b"', 'Caf\u00e9', '""'):
                 assert alice.run(f'REGISTER {username} TestPass123') == '422 INVALID_DATA "Invalid account format"'
             for password in ('1234567', 'a' * 73, '"abc defg"'):
                 assert alice.run(f'REGISTER alice {password}') == '422 INVALID_DATA "Invalid account format"'
@@ -115,10 +132,21 @@ def main():
             assert alice.expect('200 OK HELP ') == (
                 '200 OK HELP REGISTER LOGIN LOGOUT CREATE_ROOM LIST_ROOMS JOIN_ROOM '
                 'LEAVE_ROOM ADD_ITEM LIST_ITEMS WITHDRAW_ITEM BID BUY_NOW HELP EXIT')
-            for peer,name in zip(peers,['alice','bob','carol','dave']):
+            for peer,name in zip(peers,['alice','bob',SPECIAL_USER,'dave']):
                 password = 'Test|Pass123' if name == 'dave' else 'TestPass123'
-                assert peer.run(f'REGISTER {name} {password}') == f'200 OK REGISTER {name}'
-                assert peer.run(f'LOGIN {name} {password}') == f'200 OK LOGIN {name}'
+                encoded = wire_field(name)
+                assert peer.run(f'REGISTER {encoded} {password}') == f'200 OK REGISTER {encoded}'
+                assert peer.run(f'LOGIN {encoded} {password}') == f'200 OK LOGIN {encoded}'
+            extra = Peer(port)
+            try:
+                for name in EXTRA_USERS:
+                    encoded = wire_field(name)
+                    assert extra.run(f'REGISTER {encoded} TestPass123') == f'200 OK REGISTER {encoded}'
+                    assert extra.run(f'LOGIN {encoded} TestPass123') == f'200 OK LOGIN {encoded}'
+                    assert extra.run('LOGOUT') == '200 OK LOGOUT'
+                    assert extra.run(f'REGISTER {encoded} TestPass123') == '401 AUTH_ERROR "Account already exists"'
+            finally:
+                extra.close()
             assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
             for name in ('""', 'r' * 65):
                 assert alice.run(f'CREATE_ROOM {name}') == '422 INVALID_DATA "Invalid room name"'
@@ -168,10 +196,10 @@ def main():
             assert bob.expect('200 OK BID 1 110000') == '200 OK BID 1 110000'
             assert carol.run('BID 1 120000') == '200 OK BID 1 120000'
             # Wait through 3 notifications; winner must be most recent highest bidder.
-            assert alice.expect('120 NEW_BID 1 1 carol 120000')
+            assert alice.expect(f'120 NEW_BID 1 1 {SPECIAL_WIRE} 120000')
             for count in range(1, 4):
-                assert alice.get() == f'121 CLOSING_NOTICE 1 1 {count}/3 carol 120000'
-            assert alice.get() == '130 ITEM_SOLD 1 1 carol 120000 BID'
+                assert alice.get() == f'121 CLOSING_NOTICE 1 1 {count}/3 {SPECIAL_WIRE} 120000'
+            assert alice.get() == f'130 ITEM_SOLD 1 1 {SPECIAL_WIRE} 120000 BID'
             assert alice.get() == '110 ITEM_STARTED 1 3 Mouse USB 10000 50000'
             assert bob.run('BUY_NOW 1') == '409 INVALID_STATE "Active item changed"'
             bob.send('BUY_NOW 3')
@@ -183,7 +211,7 @@ def main():
             assert bob.run('BID 3 15000') == '409 INVALID_STATE "No active item"'
             assert bob.run('BUY_NOW 3') == '409 INVALID_STATE "No active item"'
             assert bob.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=0'
-            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 SOLD ' + item_fields + ' 120000 carol carol 120000'
+            assert bob.get() == '202 ITEM_DATA LIST_ITEMS 1 SOLD ' + item_fields + f' 120000 {SPECIAL_WIRE} {SPECIAL_WIRE} 120000'
             assert bob.get().endswith('50000 90000 50000 - - 0')
             assert bob.get() == '202 ITEM_DATA LIST_ITEMS 3 SOLD Mouse USB 10000 50000 10000 - bob 50000'
             assert alice.run('LEAVE_ROOM') == '200 OK LEAVE_ROOM'
@@ -202,7 +230,7 @@ def main():
             assert alice.expect('121 CLOSING_NOTICE 3 4 1/3', timeout=3)
             assert alice.expect('121 CLOSING_NOTICE 3 4 2/3', timeout=3)
             assert alice.expect('121 CLOSING_NOTICE 3 4 3/3', timeout=3)
-            assert alice.expect('130 ITEM_SOLD 3 4 carol 120000 BID', timeout=2)
+            assert alice.expect(f'130 ITEM_SOLD 3 4 {SPECIAL_WIRE} 120000 BID', timeout=2)
             assert alice.run('ADD_ITEM RaceBuy Phone 50000 100000') == '200 OK ADD_ITEM 5'
             assert alice.expect('110 ITEM_STARTED 3 5 ')
             assert alice.run('ADD_ITEM Laptop New 50000 5000000') == '200 OK ADD_ITEM 6'
@@ -269,6 +297,8 @@ def main():
         logfile=(Path(temp)/'activity.log').read_text()
         records = [line.split('\t', 3) for line in logfile.splitlines()]
         assert all(len(row) == 4 for row in records)
+        assert any(row[1] == 'REGISTER' and row[2] == SPECIAL_USER for row in records)
+        assert any(row[1] == 'BID' and row[2] == SPECIAL_USER for row in records)
         actions = [row[1] for row in records]
         assert actions.count('BID') == 4
         assert sum(action.startswith('SOLD_') for action in actions) == 4
@@ -279,12 +309,14 @@ def main():
         server=start(port,temp)
         try:
             user=Peer(port)
+            assert user.run(f'LOGIN {SPECIAL_WIRE} TestPass123') == f'200 OK LOGIN {SPECIAL_WIRE}'
+            assert user.run('LOGOUT') == '200 OK LOGOUT'
             assert user.run('LOGIN bob WrongPass',('4', '5')) == '401 AUTH_ERROR "Invalid username or password"'
             assert user.run('LOGIN bob TestPass123') == '200 OK LOGIN bob'
             assert user.run('LIST_ROOMS') == '200 OK LIST_ROOMS 3' # rooms survive restart
             assert user.run('JOIN_ROOM 3') == '200 OK JOIN_ROOM 3 "New room"'
             assert user.run('LIST_ITEMS') == '200 OK LIST_ITEMS 3 ACTIVE=6'
-            assert user.expect('202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 250000 120000 carol carol 120000')
+            assert user.expect(f'202 ITEM_DATA LIST_ITEMS 4 SOLD ResetTest Monitor 100000 250000 120000 {SPECIAL_WIRE} {SPECIAL_WIRE} 120000')
             assert user.expect('202 ITEM_DATA LIST_ITEMS 6 ACTIVE Laptop New 50000 5000000 50000 - - 0')
             assert user.run('EXIT') == '200 OK EXIT'
             user.close()

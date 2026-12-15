@@ -32,11 +32,7 @@ bool valid_text(const std::string& s, size_t limit, bool allow_spaces) {
 }
 
 bool valid_username(const std::string& s) {
-  if (s.size() < 3 || s.size() > 24) return false;
-  for (unsigned char c : s)
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_')) return false;
-  return true;
+  return s.size() >= 3 && valid_text(s, 24, false);
 }
 
 bool valid_password(const std::string& s) {

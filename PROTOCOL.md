@@ -10,7 +10,7 @@ Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi th
 - Dùng đúng một dấu cách ASCII giữa hai trường. Không đặt dấu cách ở đầu hoặc cuối dòng và không dùng nhiều dấu cách liên tiếp để phân tách các trường.
 - Nếu một trường chứa dấu cách, dấu nháy kép hoặc dấu gạch chéo ngược, hãy đặt toàn bộ trường trong cặp dấu nháy kép. Bên trong cặp dấu nháy, viết `\"` để biểu diễn một dấu nháy kép và `\\` để biểu diễn một dấu gạch chéo ngược.
 
-Khi người dùng nhập dữ liệu qua menu, client tự thêm dấu nháy cho từng trường khi cần. Ở phía server, hàm `protocol::format` mã hóa từng trường rồi ghép chúng bằng dấu cách.
+Khi người dùng nhập dữ liệu qua menu, client tự thêm dấu nháy cho từng trường khi cần. Username có thể chứa `@`, `.`, `-`, `+`, `|`, dấu nháy và dấu gạch chéo ngược; các ký tự có ý nghĩa cú pháp vẫn được mã hóa theo quy tắc trên. Ở phía server, hàm `protocol::format` mã hóa từng trường rồi ghép chúng bằng dấu cách.
 
 Khi phòng chưa có vật phẩm đang đấu giá, server tự động đưa vật phẩm đầu tiên trong hàng đợi lên đấu giá. Trong ví dụ dưới đây, client gửi lệnh ở dòng đầu. Server xác nhận đã thêm vật phẩm, sau đó thông báo cho cả phòng về vật phẩm mới và phiên đấu giá vừa bắt đầu.
 
@@ -27,7 +27,7 @@ ADD_ITEM "Laptop Pro" "Used 14\" screen" 100000 200000
 
 | Trường | Độ dài cho phép | Định dạng |
 |---|---:|---|
-| `username` | 3–24 ký tự | Chữ cái ASCII, chữ số, dấu gạch dưới |
+| `username` | 3–24 ký tự | ASCII in được, không chứa dấu cách (0x21–0x7E) |
 | `password` | 8–72 ký tự | ASCII in được, không chứa dấu cách |
 | `room_name` | 1–64 ký tự | ASCII in được |
 | `name` (vật phẩm) | 1–80 ký tự | ASCII in được |
