@@ -395,29 +395,27 @@ class AuctionServer {
   void receive_from(int fd, data::Client& c) {
     char bytes[4096];
     auto& line = c.input_line;
-    // Bound per-client work so one noisy client cannot starve timers.
-    for (int batch = 0; batch < 4 && !c.drop && !c.closing; ++batch) {
-      ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
-      if (n < 0 && errno == EINTR) continue;
-      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
-      if (n <= 0) { c.drop = true; return; }
-      for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
-        const auto ch = static_cast<unsigned char>(bytes[i]);
-        const bool after_cr = !line.empty() && line.back() == '\r';
-        if (ch == '\n') {
-          if (after_cr) {
-            line.pop_back();
-            command(fd, c);
-          } else {
-            error(fd, Code::INVALID_REQUEST, "Invalid line ending");
-          }
-          line.clear();
-        } else if (after_cr || ch == 0x7f || (ch != '\r' && (ch < 0x20 || line.size() >= network::MAX_LINE))) {
-          error(fd, Code::INVALID_REQUEST, "Invalid or oversized message");
-          c.closing = true;
+    // Read once per ready socket per select() iteration.
+    ssize_t n = recv(fd, bytes, sizeof(bytes), 0);
+    if (n < 0 && errno == EINTR) return;
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return;
+    if (n <= 0) { c.drop = true; return; }
+    for (ssize_t i = 0; i < n && !c.drop && !c.closing; ++i) {
+      const auto ch = static_cast<unsigned char>(bytes[i]);
+      const bool after_cr = !line.empty() && line.back() == '\r';
+      if (ch == '\n') {
+        if (after_cr) {
+          line.pop_back();
+          command(fd, c);
         } else {
-          line.push_back(bytes[i]);
+          error(fd, Code::INVALID_REQUEST, "Invalid line ending");
         }
+        line.clear();
+      } else if (after_cr || ch == 0x7f || (ch != '\r' && (ch < 0x20 || line.size() >= network::MAX_LINE))) {
+        error(fd, Code::INVALID_REQUEST, "Invalid or oversized message");
+        c.closing = true;
+      } else {
+        line.push_back(bytes[i]);
       }
     }
   }

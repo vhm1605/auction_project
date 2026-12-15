@@ -106,7 +106,7 @@ Nếu cả hai cùng tố giá cho một vật phẩm đang đấu, server xử 
 | **Memory access safety** | tra `.find()` trước khi sử dụng map, không tin ID do client cung cấp, giới hạn `fd < FD_SETSIZE`, không giữ iterator bị invalidation khi đóng client |
 | **Authorization** | Chỉ chủ phòng được thêm hoặc rút vật phẩm. Chỉ thành viên phòng được xem vật phẩm, tố giá hoặc mua ngay. Người bán không được mua hoặc tố giá vật phẩm của mình. |
 | **Session** | mỗi account 1 socket online, 1 room tại một thời điểm, logout/disconnect giải phóng room membership |
-| **Resource exhaustion** | Giới hạn lượng công việc mỗi vòng để timer không bị bỏ đói; đây không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
+| **Resource exhaustion** | Mỗi socket sẵn sàng đọc được gọi `recv()` một lần mỗi vòng `select()`; lượng ghi và nhận kết nối mỗi vòng cũng được giới hạn để timer không bị bỏ đói. Đây không phải hạn mức số lượng hoặc dung lượng hàng đợi. Giả định tài nguyên không cạn, ngoại trừ giới hạn FD của select(). |
 | **Confidentiality of stored passwords** | OpenSSL PBKDF2-HMAC-SHA256 120k iterations, random 16-byte salt; OpenSSL constant-time comparison; chỉ hash/salt được lưu vào PostgreSQL |
 | **Activity log** | bảng `activity_logs` trong PostgreSQL và file `activity.log` 0600; không ghi mật khẩu |
 
