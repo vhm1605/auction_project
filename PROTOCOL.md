@@ -21,6 +21,20 @@ ADD_ITEM "Laptop Pro" "Used 14\" screen" 100000 200000
 110 ITEM_STARTED 1 4 "Laptop Pro" "Used 14\" screen" 100000 200000
 ```
 
+## Giới hạn độ dài các trường
+
+Độ dài tính trên giá trị trường sau khi giải mã dấu nháy và ký tự escape, không tính CRLF. Các trường dưới đây dùng ASCII nên số byte bằng số ký tự.
+
+| Trường | Độ dài cho phép | Định dạng |
+|---|---:|---|
+| `username` | 3–24 ký tự | Chữ cái ASCII, chữ số, dấu gạch dưới |
+| `password` | 8–72 ký tự | ASCII in được, không chứa dấu cách |
+| `room_name` | 1–64 ký tự | ASCII in được |
+| `name` (vật phẩm) | 1–80 ký tự | ASCII in được |
+| `description` | 1–240 ký tự | ASCII in được |
+
+Server trả mã `422 INVALID_DATA` khi dữ liệu đăng ký, tên phòng hoặc thông tin vật phẩm không hợp lệ. Với thông tin đăng nhập sai, server trả `401 AUTH_ERROR "Invalid username or password"`. Không đặt giới hạn độ dài tổng thể thông điệp hoặc số kết nối.
+
 ## Yêu cầu và phản hồi thành công
 
 | Chức năng | Yêu cầu | Phản hồi thành công |

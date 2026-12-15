@@ -104,6 +104,8 @@ def main():
                         'LIST_ITEMS extra', 'WITHDRAW_ITEM', 'BID 1', 'BUY_NOW', 'HELP extra', 'EXIT extra'):
                 alice.send(cmd)
                 assert alice.get() == '400 INVALID_REQUEST "Invalid command or argument count"', cmd
+            for username in ('ab', 'a' * 25):
+                assert alice.run(f'REGISTER {username} TestPass123') == '422 INVALID_DATA "Invalid account format"'
             for password in ('1234567', 'a' * 73, '"abc defg"'):
                 assert alice.run(f'REGISTER alice {password}') == '422 INVALID_DATA "Invalid account format"'
             alice.send_raw(b'HELP\n')
@@ -118,6 +120,8 @@ def main():
                 assert peer.run(f'REGISTER {name} {password}') == f'200 OK REGISTER {name}'
                 assert peer.run(f'LOGIN {name} {password}') == f'200 OK LOGIN {name}'
             assert alice.run('CREATE_ROOM "Caf\u00e9"', ('4', '5')).startswith('422 INVALID_DATA')
+            for name in ('""', 'r' * 65):
+                assert alice.run(f'CREATE_ROOM {name}') == '422 INVALID_DATA "Invalid room name"'
             for cmd in ('CREATE_ROOM  Room', 'CREATE_ROOM Room '):
                 assert alice.run(cmd) == '400 INVALID_REQUEST "Invalid command or argument count"'
             assert alice.run('CREATE_ROOM "Equipment | auction"') == '200 OK CREATE_ROOM 1 "Equipment | auction"'
@@ -130,6 +134,9 @@ def main():
             assert bob.run('ADD_ITEM Bad Test 100000 200000',('4', '5')) == '403 FORBIDDEN "Only the room owner can add items"'
             assert alice.run('ADD_ITEM Bad Test 9999999999999999999999 100000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
             assert alice.run('ADD_ITEM Bad Test 100000 90000',('4', '5')).startswith('422 INVALID_DATA "Invalid price"')
+            for name, description in (('""', 'New'), ('x' * 81, 'New'),
+                                      ('Item', '""'), ('Item', 'x' * 241)):
+                assert alice.run(f'ADD_ITEM {name} {description} 100000 200000') == '422 INVALID_DATA "Invalid item name or description"'
             item_fields = r'"Laptop Pro" "Used 14\" screen | case A\\B" 100000 200000'
             assert alice.run('ADD_ITEM ' + item_fields) == '200 OK ADD_ITEM 1'
             assert alice.expect('110 ITEM_STARTED 1 1 ') == '110 ITEM_STARTED 1 1 ' + item_fields
