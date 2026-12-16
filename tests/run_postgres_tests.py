@@ -14,7 +14,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from integration_test import Peer, free_port, start, extra_password
+from integration_test import Peer, free_port, start, extra_password, test_host
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -99,7 +99,7 @@ def check_text_lengths(env):
     item_name = 'n' * 1000
     description = 'd' * 1000
     with room_session(env, long_user, extra_password(long_user)) as owner:
-        buyer = Peer(owner.socket.getpeername()[1])
+        buyer = Peer(owner.socket.getpeername()[1], test_host(1))
         try:
             assert buyer.run('LOGIN a p') == '200 OK LOGIN a'
             result = owner.run(f'CREATE_ROOM {room_name}')
@@ -160,7 +160,7 @@ def check_client_validation(env):
         port = peer.socket.getpeername()[1]
         client = Path(os.environ.get('AUCTION_CLIENT_BIN', str(ROOT / 'build' / 'auction_client')))
         result = subprocess.run(
-            [str(client), '127.0.0.1', str(port)],
+            [str(client), test_host(1), str(port)],
             input=b'1\na\x7fb\npass\n1\nuser\np\x00\n1\nCaf\xc3\xa9\npass\n'
                   b'1\nuser name\npass\n2\nmissing\npass\n13\n0\n',
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -172,7 +172,7 @@ def check_client_validation(env):
         assert b'Invalid input.' not in result.stdout
 
         eof_result = subprocess.run(
-            [str(client), '127.0.0.1', str(port)],
+            [str(client), test_host(1), str(port)],
             input=b'', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=env, timeout=10, check=True)
         assert b'[SERVER] 200 OK EXIT' in eof_result.stdout, eof_result.stdout
@@ -192,8 +192,8 @@ def check_many_connections(env):
         server = start(port, directory, env)
         peers = []
         try:
-            for _ in range(1100):
-                peers.append(Peer(port))
+            for i in range(1100):
+                peers.append(Peer(port, test_host(i)))
             for peer in (peers[-1], peers[0], peers[1024]):
                 assert peer.run('HELP').startswith('200 OK HELP ')
             for peer in peers:
@@ -249,6 +249,7 @@ def main():
         raise SystemExit('psql was not found (install postgresql-client)')
     if sys.argv[1:] not in ([], ['--many-connections']):
         raise SystemExit('Usage: run_postgres_tests.py [--many-connections]')
+    print('IP mode:', os.environ.get('AUCTION_TEST_IP_MODE', 'mixed46'), flush=True)
     suite(conn, '--many-connections' in sys.argv)
     print('POSTGRESQL TEST SUITE COMPLETE')
 
