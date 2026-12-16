@@ -2,6 +2,8 @@
 
 Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`). Không đặt giới hạn độ dài tổng thể của dòng; các trường dữ liệu vẫn tuân theo quy tắc định dạng và nghiệp vụ.
 
+Nếu nhận LF không có CR ngay trước đó (Invalid line ending) hoặc CR không được theo ngay bởi LF (Invalid message), server trả 400 INVALID_REQUEST với DESCRIPTION tương ứng rồi đóng kết nối sau khi gửi phản hồi. Nếu CR và LF đến ở hai lần recv() khác nhau, server giữ dữ liệu trong buffer và chờ đủ CRLF; trường hợp này vẫn hợp lệ.
+
 - Client gửi yêu cầu theo dạng `COMMAND [fields...]`.
 - Server gửi phản hồi và sự kiện theo dạng `CODE MESSAGE [fields...]`. Mỗi mã số `CODE` tương ứng với một tên thông báo `MESSAGE` cố định.
 
@@ -124,7 +126,7 @@ Server trả lỗi theo dạng `CODE MESSAGE "DESCRIPTION"`. Cột `DESCRIPTION`
 | Mã | Tên thông báo | `DESCRIPTION` | Ý nghĩa |
 |---|---|---|---|
 | 400 | INVALID_REQUEST | Invalid message | CR không đứng ngay trước LF; server gửi lỗi rồi đóng kết nối. |
-| 400 | INVALID_REQUEST | Invalid line ending | Ký tự kết thúc dòng không hợp lệ. |
+| 400 | INVALID_REQUEST | Invalid line ending | LF không có CR ngay trước đó; server gửi lỗi rồi đóng kết nối. |
 | 400 | INVALID_REQUEST | Invalid command or argument count | Lệnh không hợp lệ hoặc sai số lượng tham số. |
 | 401 | AUTH_ERROR | Session already authenticated | Phiên hiện tại đã đăng nhập. |
 | 401 | AUTH_ERROR | Log in first | Cần đăng nhập trước. |
