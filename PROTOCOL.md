@@ -1,5 +1,11 @@
 # Giao thức ứng dụng đấu giá qua TCP
 
+## Kết nối
+
+- Transport: TCP trên IPv4 và IPv6. Server lắng nghe `::` với `IPV6_V6ONLY=0` (dual stack), cùng một port cho cả hai họ địa chỉ; mặc định 8080. Môi trường server cần hỗ trợ IPv6 dual stack.
+- Client có thể kết nối qua `127.0.0.1:8080` (IPv4) hoặc `[::1]:8080` (IPv6) khi cùng máy; khi khác máy dùng địa chỉ tương ứng của server. Client terminal cũng chấp nhận hostname qua `getaddrinfo()`.
+- Định dạng request, response, event và CRLF giống nhau trên cả hai họ địa chỉ.
+
 Giao thức gồm 14 lệnh và 18 mã phản hồi hoặc sự kiện. Mỗi thông điệp kết thúc bằng CRLF (`\r\n`). Không đặt giới hạn độ dài tổng thể của dòng; các trường dữ liệu vẫn tuân theo quy tắc định dạng và nghiệp vụ.
 
 Nếu nhận LF không có CR ngay trước đó (Invalid line ending) hoặc CR không được theo ngay bởi LF (Invalid message), server trả 400 INVALID_REQUEST với DESCRIPTION tương ứng rồi đóng kết nối sau khi gửi phản hồi. Nếu CR và LF đến ở hai lần recv() khác nhau, server giữ dữ liệu trong buffer và chờ đủ CRLF; trường hợp này vẫn hợp lệ.
