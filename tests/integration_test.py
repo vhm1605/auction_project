@@ -129,8 +129,15 @@ def main():
                 assert alice.run(f'REGISTER {username} TestPass123') == '422 INVALID_DATA "Invalid account format"'
             for password in ('""', 'a' * 1001, '"abc defg"'):
                 assert alice.run(f'REGISTER alice {password}') == '422 INVALID_DATA "Invalid account format"'
-            alice.send_raw(b'HELP\n')
-            assert alice.expect('400 INVALID_REQUEST "Invalid line ending"') == '400 INVALID_REQUEST "Invalid line ending"'
+            line_ending = Peer(port)
+            try:
+                # Bare LF is rejected; the server sends 400, ignores following commands, then closes.
+                line_ending.send_raw(b'HELP\nHELP\r\n')
+                assert line_ending.get() == '400 INVALID_REQUEST "Invalid line ending"'
+                assert line_ending.socket.recv(1) == b''
+            finally:
+                line_ending.close()
+            # CRLF split across two TCP writes remains valid.
             alice.send_raw(b'HELP\r')
             alice.send_raw(b'\n')
             assert alice.expect('200 OK HELP ') == (
@@ -287,8 +294,8 @@ def main():
             intruder.send_raw(b'HELP\x00\r\nHELP\r\n')
             assert intruder.get() == '400 INVALID_REQUEST "Invalid command or argument count"'
             assert intruder.get().startswith('200 OK HELP ')
-            # CR must still be followed immediately by LF.
-            intruder.send_raw(b'HELP\rA\n')
+            # A CR not followed immediately by LF is rejected; the socket is then closed.
+            intruder.send_raw(b'HELP\rA\nHELP\r\n')
             assert intruder.get() == '400 INVALID_REQUEST "Invalid message"'
             assert intruder.socket.recv(1) == b''
             intruder.close()
