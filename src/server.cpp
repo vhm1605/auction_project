@@ -439,16 +439,21 @@ public:
       std::cerr << "Cannot initialize PostgreSQL: " << db_.last_error() << '\n';
       return 1;
     }
-    int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    int listen_fd = socket(AF_INET6, SOCK_STREAM, 0);
     if (listen_fd < 0) { perror("socket"); return 1; }
     int opt = 1;
     if (setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
       perror("setsockopt SO_REUSEADDR"); close(listen_fd); return 1;
     }
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(static_cast<uint16_t>(port));
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    // Explicit dual stack: accept IPv6 and IPv4-mapped connections on one socket.
+    int v6_only = 0;
+    if (setsockopt(listen_fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6_only, sizeof(v6_only)) < 0) {
+      perror("setsockopt IPV6_V6ONLY"); close(listen_fd); return 1;
+    }
+    sockaddr_in6 addr{};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_port = htons(static_cast<uint16_t>(port));
+    addr.sin6_addr = in6addr_any;
     if (bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
         listen(listen_fd, SOMAXCONN) < 0 || !network::set_nonblocking(listen_fd)) {
       perror("bind/listen/nonblocking"); close(listen_fd); return 1;
