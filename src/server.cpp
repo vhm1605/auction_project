@@ -397,6 +397,7 @@ class AuctionServer {
           command(fd, c);
         } else {
           error(fd, Code::INVALID_REQUEST, "Invalid line ending");
+          c.closing = true;
         }
         line.clear();
       } else if (after_cr) {
