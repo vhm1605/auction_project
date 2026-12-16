@@ -7,7 +7,6 @@
 #include <string_view>
 #include <iostream>
 #include <netinet/in.h>
-#include <netdb.h>
 #include <poll.h>
 #include <sys/time.h>
 #include <sys/socket.h>
@@ -100,38 +99,21 @@ int main(int argc, char* argv[]) {
   if (argc > 2 && !network::parse_positive(argv[2], port_num, 65535)) {
     std::cerr << "Invalid port\n"; return 1;
   }
-  addrinfo hints{};
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
-  hints.ai_protocol = IPPROTO_TCP;
-  hints.ai_flags = AI_NUMERICSERV;
-  addrinfo* addresses = nullptr;
-  const std::string service = std::to_string(port_num);
-  const int result = getaddrinfo(host, service.c_str(), &hints, &addresses);
-  if (result != 0) {
-    std::cerr << "getaddrinfo: " << gai_strerror(result) << '\n';
-    return 1;
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) { perror("socket"); return 1; }
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port_num));
+  if (inet_pton(AF_INET, host, &addr.sin_addr) != 1 ||
+      connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+    perror("connect"); close(fd); return 1;
   }
-  int fd = -1;
-  int last_error = EHOSTUNREACH;
-  for (const addrinfo* ai = addresses; ai != nullptr; ai = ai->ai_next) {
-    int candidate = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-    if (candidate < 0) { last_error = errno; continue; }
-    if (connect(candidate, ai->ai_addr, ai->ai_addrlen) == 0) {
-      fd = candidate;
-      break;
-    }
-    last_error = errno;
-    close(candidate);
-  }
-  freeaddrinfo(addresses);
-  if (fd < 0) { errno = last_error; perror("connect"); return 1; }
   // Avoid indefinite write block for a slow or nonresponsive server.
   timeval send_timeout{3, 0};
   if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout)) < 0) {
     perror("setsockopt SO_SNDTIMEO"); close(fd); return 1;
   }
-  std::cout << "Connected to " << host << " (port " << port_num << ")\n";
+  std::cout << "Connected to " << host << ':' << port_num << "\n";
   std::cout << "Press Enter on an empty field to cancel current input.\n";
   MenuInput menu;
   print_menu();
