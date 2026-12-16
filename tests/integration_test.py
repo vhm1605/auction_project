@@ -34,9 +34,22 @@ EXTRA_USERS = ('/cancel', '@.-', 'a', 'x' * 1000)
 def extra_password(name):
     return 'p' if name == 'a' else 'p' * 1000 if len(name) == 1000 else 'TestPass123'
 
+IP_MODES = {
+    'ipv4': ('127.0.0.1', '127.0.0.1'),
+    'ipv6': ('::1', '::1'),
+    'mixed46': ('127.0.0.1', '::1'),
+    'mixed64': ('::1', '127.0.0.1'),
+}
+
+def test_host(index=0):
+    mode = os.environ.get('AUCTION_TEST_IP_MODE', 'mixed46')
+    return IP_MODES[mode][index % 2]
+
 class Peer:
-    def __init__(self, port, host='127.0.0.1'):
+    def __init__(self, port, host=None):
+        host = test_host() if host is None else host
         self.socket = socket.create_connection((host, port), timeout=2)
+        assert self.socket.family == (socket.AF_INET6 if ':' in host else socket.AF_INET)
         self.socket.settimeout(3)
         self.pending = bytearray()
         self.expect('100 CONNECTED')
@@ -87,16 +100,19 @@ class Peer:
         self.socket.close()
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        s.bind(('::', 0))
         return s.getsockname()[1]
 
 def wait_server(port):
     deadline = time.monotonic()+4
     while time.monotonic()<deadline:
         try:
-            with socket.create_connection(('127.0.0.1',port),timeout=0.15):
-                return
+            for host in set((test_host(0), test_host(1))):
+                with socket.create_connection((host,port),timeout=0.15):
+                    pass
+            return
         except OSError:
             time.sleep(0.05)
     raise AssertionError('server did not start')
@@ -117,8 +133,7 @@ def main():
         peers=[]
         try:
             # Use both address families in the same room and auction.
-            alice,bob,carol,dave=[Peer(port, host) for host in
-                                 ('127.0.0.1', '::1', '127.0.0.1', '::1')]
+            alice,bob,carol,dave=[Peer(port, test_host(i)) for i in range(4)]
             peers=[alice,bob,carol,dave]
             # Invalid argument counts must fail before authentication or dispatch.
             for cmd in ('', 'UNKNOWN', 'CREATE_ROOM "unterminated',
