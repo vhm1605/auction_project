@@ -35,8 +35,8 @@ def extra_password(name):
     return 'p' if name == 'a' else 'p' * 1000 if len(name) == 1000 else 'TestPass123'
 
 class Peer:
-    def __init__(self, port):
-        self.socket = socket.create_connection(('127.0.0.1', port), timeout=2)
+    def __init__(self, port, host='127.0.0.1'):
+        self.socket = socket.create_connection((host, port), timeout=2)
         self.socket.settimeout(3)
         self.pending = bytearray()
         self.expect('100 CONNECTED')
@@ -116,7 +116,9 @@ def main():
         server=start(port,temp)
         peers=[]
         try:
-            alice,bob,carol,dave=[Peer(port) for _ in range(4)]
+            # Use both address families in the same room and auction.
+            alice,bob,carol,dave=[Peer(port, host) for host in
+                                 ('127.0.0.1', '::1', '127.0.0.1', '::1')]
             peers=[alice,bob,carol,dave]
             # Invalid argument counts must fail before authentication or dispatch.
             for cmd in ('', 'UNKNOWN', 'CREATE_ROOM "unterminated',
