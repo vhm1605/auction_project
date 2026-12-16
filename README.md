@@ -5,7 +5,7 @@
 ## 1. Kiến trúc và công nghệ
 
 - C++17, CMake.
-- TCP/IPv4 và TCP/IPv6 (dual stack), socket nonblocking, I/O Multiplexing bằng `poll()`. Server xử lý các kết nối trong một vòng lặp sự kiện; mỗi lượt gọi `accept()` tối đa một lần và `recv()`/`send()` tối đa một lần trên mỗi socket sẵn sàng.
+- TCP/IPv4, socket nonblocking, I/O Multiplexing bằng `poll()`. Server xử lý các kết nối trong một vòng lặp sự kiện; mỗi lượt gọi `accept()` tối đa một lần và `recv()`/`send()` tối đa một lần trên mỗi socket sẵn sàng.
 - Giao thức ứng dụng dạng văn bản, mỗi thông điệp kết thúc bằng CRLF.
 - PostgreSQL (libpq) để lưu trạng thái; OpenSSL (PBKDF2-HMAC-SHA256) để băm mật khẩu.
 - Client terminal với menu đánh số, nhận thông báo từ server trong khi người dùng nhập lệnh.
@@ -93,11 +93,7 @@ Terminal client (mở nhiều terminal để thử nhiều người dùng):
 
 ```bash
 ./build/auction_client 127.0.0.1 8080
-./build/auction_client ::1 8080
-./build/auction_client localhost 8080
 ```
-
-Server lắng nghe trên địa chỉ IPv6 wildcard `::` với `IPV6_V6ONLY=0`, tiếp nhận cả IPv4 và IPv6 trên cùng port. Máy chạy server cần hỗ trợ IPv6 dual stack. Client dùng `getaddrinfo()` để kết nối bằng địa chỉ IPv4, IPv6 hoặc hostname; mặc định vẫn là `127.0.0.1:8080`.
 
 Sử dụng menu để đăng ký, đăng nhập và tham gia đấu giá. Chọn `0` hoặc nhấn Ctrl+D để gửi lệnh `EXIT` và chờ server xác nhận. Username, password, tên phòng, tên vật phẩm và mô tả đều dài 1–1000 ký tự ASCII in được. Username và password không chứa dấu cách. Client chỉ kiểm tra lựa chọn menu và ký tự CR/LF trong trường nhập; server kiểm tra ASCII, độ dài, định dạng dữ liệu và nghiệp vụ của từng lệnh. Khi nhập dữ liệu, nhấn Enter trên trường rỗng để hủy thao tác đang nhập.
 
