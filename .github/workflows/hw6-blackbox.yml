@@ -1,0 +1,57 @@
+name: HW6 black-box TCP test
+on:
+  push:
+    branches: ['test/hw6-blackbox']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hw6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: auction_test
+          POSTGRES_PASSWORD: auction_test
+          POSTGRES_DB: auction_hw6
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auction_test -d auction_hw6"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_CONN_STR: host=127.0.0.1 port=5432 dbname=auction_hw6 user=auction_test password=auction_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libpq-dev libssl-dev postgresql-client
+      - name: Compile server and HW6 test
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build -j2
+          gcc -std=c11 -Wall -Wextra -Werror -pthread tests/auction_hw6_test.c -o build/auction_hw6_test
+      - name: Initialize isolated PostgreSQL database
+        run: psql -X "$DB_CONN_STR" -v ON_ERROR_STOP=1 -f database/schema.sql
+      - name: Run independent TCP test
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/auction_server --port 8080 --data-dir ./hw6_test_data --bid-timeout 3 --notice-gap 2 >server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; echo "=== Server log ==="; tail -100 server.log' EXIT
+          python3 - <<'PY'
+          import socket, time
+          for i in range(100):
+              try:
+                  with socket.create_connection(("127.0.0.1",8080),timeout=0.2):
+                      break
+              except OSError:
+                  time.sleep(0.1)
+          else:
+              raise SystemExit("Server failed to start")
+          PY
+          HW6_TIMER_TEST=1 ./build/auction_hw6_test 8080 10 10000 | tee hw6_results.log
