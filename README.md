@@ -36,8 +36,7 @@ auction_project/
 ├── tests/
 │   ├── integration_test.py
 │   └── run_postgres_tests.py
-├── DESIGN.md
-└── PROTOCOL.md
+└── README.md
 ```
 
 ## 4. Cài đặt và biên dịch
@@ -113,7 +112,3 @@ python3 -B tests/run_postgres_tests.py --many-connections
 
 Bộ test tạo schema tạm, chạy server thật qua TCP, kiểm tra giao thức, phân quyền, đấu giá, danh sách dữ liệu lớn và khả năng khôi phục trạng thái từ PostgreSQL, sau đó xóa schema tạm.
 
-## 8. Tài liệu
-
-- [DESIGN.md](DESIGN.md): thiết kế hệ thống, luồng xử lý, nghiệp vụ và bảo mật.
-- [PROTOCOL.md](PROTOCOL.md): định dạng yêu cầu, phản hồi và sự kiện TCP.
